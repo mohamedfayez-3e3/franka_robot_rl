@@ -75,8 +75,8 @@ cfg.provisional.ObstacleSegmentProjection = segmentFraction;
 cfg.provisional.ObstacleSegmentClearanceM = norm(cfg.obstacleCenter-segmentProjection);
 cfg.provisional.ObstacleOffsetM = obstacleOffset;
 cfg.provisional.ObstacleDirectionIndex = obstacleDirectionIndex;
-cfg.provenance.provisionalFields = {'qReady','startConfigRanges','obstacleCenter', ...
-    'obstacleRadius','reward','reachableTargetSamples'};
+cfg.provenance.provisionalFields = {'targetXYZRanges','qReady','startConfigRanges', ...
+    'obstacleCenter','obstacleRadius','reward','reachableTargetSamples'};
 cfg.provenance.configurationLabel = ...
     'PROVISIONAL ENGINEERING ASSUMPTIONS - NOT INSTRUCTOR APPROVED';
 
