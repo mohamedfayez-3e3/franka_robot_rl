@@ -1,9 +1,10 @@
 # Graded collision penalty
 
-The custom robot environment now uses collision mode `penalty`. A collision
-adds a graded reward penalty and does not by itself terminate an episode. The
-existing collision coefficient is preserved and serves as the configurable
-maximum penalty (`collisionPenaltyMax`).
+The custom robot environment uses collision mode `penalty`: a detected
+contact receives a graded reward penalty, and the configured Progress 2
+collision threshold also terminates the episode. The existing collision
+coefficient is preserved and serves as the configurable maximum penalty
+(`collisionPenaltyMax`).
 
 ## Severity estimate
 
@@ -44,12 +45,14 @@ of progress, step, success, and joint-limit terms.
 
 ## Termination and diagnostics
 
-The default `collisionTerminationSeverity = Inf` means contacts continue to
-receive penalties, including sustained contact. A finite configured threshold
-(metres of the same estimate) changes termination to `severe_collision` when
-the estimate reaches it. Invalid collision checks still terminate as
-`invalid_geometry`; joint-limit, success, and time-limit handling remain
-separate.
+The Progress 2 working configuration sets
+`collisionTerminationSeverity = collisionTolerance = 0.001 m`. Therefore
+any mapped contact pair reaches the threshold, receives its graded penalty,
+and terminates the episode with status `severe_collision`. Setting the
+threshold to `Inf` is still possible for diagnostic penalty-only experiments,
+but it is not the Progress 2 collision-violation policy. Invalid collision
+checks still terminate as `invalid_geometry`; joint-limit, success, and
+time-limit handling remain separate.
 
 Step history, reward-component CSV rows, episode CSV/MAT logs, and playback
 logs record the self/obstacle flags, mapped pair names, severity estimate,
@@ -59,8 +62,8 @@ markers identify links, not exact contact points.
 
 ## Provenance
 
-The 1 mm tolerance and penalty mode were selected by the user. The provisional
-smoothness scale and disabled-by-default collision-only termination threshold
-are engineering defaults, not Team 10 approvals. Provisional penalty maxima
-reuse the existing provisional reward coefficient without changing it.
+The 1 mm tolerance and penalty mode were selected for the working custom-URDF
+environment. The provisional smoothness scale and threshold are engineering
+defaults, not instructor-approved Team 10 settings. Provisional penalty
+maxima reuse the existing provisional reward coefficient without changing it.
 Official task settings and reward coefficients remain untouched.
