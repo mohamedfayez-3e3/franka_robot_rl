@@ -1,5 +1,5 @@
 function report = test_graded_collision_penalty(robot,cfg)
-%TEST_GRADED_COLLISION_PENALTY Verify formula, policy, and pair diagnostics.
+%TEST_GRADED_COLLISION_PENALTY Verify graded reward and collision termination.
 if nargin<1 || isempty(robot), robot=load_progress2_robot(); end
 if nargin<2 || isempty(cfg), cfg=provisional_test_config(robot); end
 joints=robot_joint_info(robot);
@@ -15,29 +15,31 @@ assert(noCollision==0);
 assert(minor>0 && minor<0.1*cfg.collisionPenaltyMax);
 assert(moderate>minor && severe>moderate && maximum>=severe && maximum<=cfg.collisionPenaltyMax);
 
-% The selected penalty policy continues after a minor collision. An optional
-% configured severe threshold provides a separately testable safety policy.
-[~,minorStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
+% The graded penalty can be used without termination for diagnosis, but the
+% Progress 2 working policy terminates at the configured contact threshold.
+penaltyOnlyCfg=cfg;
+penaltyOnlyCfg.collisionTerminationSeverity=Inf;
+[~,penaltyOnlyStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
+    false,true,1,penaltyOnlyCfg);
+[~,terminationStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
     false,true,1,cfg);
-assert(minorStatus=="running");
-severeCfg=cfg; severeCfg.collisionTerminationSeverity=cfg.collisionTolerance;
-[~,severeStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
-    false,true,1,severeCfg);
-assert(severeStatus=="severe_collision");
+assert(penaltyOnlyStatus=="running");
+assert(terminationStatus=="severe_collision");
 [~,invalidStatus]=calculate_reward(0.2,0.21,false,NaN,false,false,1,cfg);
 assert(invalidStatus=="invalid_geometry");
 
-% Known custom-robot self-contact fixture must map to link5|link7.
-armBefore=[-1.72476853 -0.9837259254 0.2744501972 -0.6171816895 ...
-    0.826679751 2.235974006 -0.1306024907];
+% Updated custom-URDF self-contact fixture must map to link5|link7.
+armBefore=[-1.3050820838 1.0238710776 2.3995996225 0.0174588419 ...
+    2.7210001032 -1.6874816357 -2.2346783865];
+armAfter=armBefore;
+armAfter(6)=armAfter(6)-0.01;
 qSelf=homeConfiguration(robot);
-qSelf(joints.ArmIndices)=armBefore;
-qSelf(joints.ArmIndices(6))=qSelf(joints.ArmIndices(6))+0.01;
+qSelf(joints.ArmIndices)=armAfter;
 qSelf(joints.FingerIndices)=cfg.gripperPositions;
 self=check_robot_self_collision(robot,qSelf);
 assert(self.Valid && self.Collision && any(self.CollisionPairs=="link5|link7"));
 
-% A fixed sphere at link7 FK verifies the separate robot/obstacle mapping.
+% A fixed sphere at link7 FK verifies separate robot/obstacle collision mapping.
 safeArm=find_test_collision_free_configuration(robot,7079);
 qObstacle=homeConfiguration(robot);
 qObstacle(joints.ArmIndices)=safeArm;
@@ -62,11 +64,10 @@ assert(~invalidEstimate.Valid && ~invalidEstimate.Collision);
 
 report=struct('AllChecksPassed',true,'NoCollisionPenalty',noCollision, ...
     'MinorPenalty',minor,'ModeratePenalty',moderate,'SeverePenalty',severe, ...
-    'MaximumPenalty',maximum, ...
+    'MaximumPenalty',maximum,'PenaltyOnlyStatus',penaltyOnlyStatus, ...
+    'TerminationStatus',terminationStatus, ...
     'SelfCollisionPairs',self.CollisionPairs, ...
     'ObstacleCollisionPairs',world.ObstacleCollisionPairs, ...
     'ObstacleSeverityEstimateM',estimate.SeverityEstimateM, ...
-    'MinorStatus',minorStatus,'SevereStatus',severeStatus, ...
-    'InvalidGeometryStatus',invalidStatus, ...
-    'PenetrationDepthMeasured',false);
+    'InvalidGeometryStatus',invalidStatus,'PenetrationDepthMeasured',false);
 end
