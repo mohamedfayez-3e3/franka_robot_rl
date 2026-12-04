@@ -1,7 +1,6 @@
 function report = test_obstacle_collision_termination(robot)
-%TEST_OBSTACLE_COLLISION_TERMINATION Verify obstacle contact penalty/recovery.
-% The sphere is generated from a built-in-model hand pose and is not a Team 10
-% obstacle value. It remains fixed for the complete test episode.
+%TEST_OBSTACLE_COLLISION_TERMINATION Verify obstacle contact terminates an episode.
+% The sphere is a test-only fixed fixture, not the official Team 10 obstacle.
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 oldRng = rng;
 rngCleanup = onCleanup(@() rng(oldRng));
@@ -48,47 +47,50 @@ for jointIndex = 1:7
             [cfg, shared] = test_fixture_config(robot, ...
                 qStart(joints.ArmIndices), target, fixture);
             [~, logged] = reset_environment(shared);
+            collisionDetected = false;
             for replayStep = 1:stepIndex
                 [~, reward, isDone, logged] = step_environment( ...
                     pathActions(replayStep,:), logged, shared);
                 if logged.History.ObstacleCollision(end) && ~logged.History.SelfCollision(end)
-                    collisionStep=replayStep;
-                    collisionPairs=logged.History.CollidingBodyPairs(end);
-                    severity=logged.History.CollisionSeverityEstimateM(end);
-                    appliedPenalty=logged.History.CollisionPenalty(end);
-                    if isDone || logged.Status~="running", break; end
-                    [~,recoveryReward,recoveryDone,logged]=step_environment( ...
-                        -pathActions(replayStep,:),logged,shared);
-                    recovered=~logged.History.ObstacleCollision(end) && ...
-                        logged.History.CollisionDetectionValid(end);
-                    if recovered && ~recoveryDone, found=true; break; end
+                    collisionStep = replayStep;
+                    collisionPairs = logged.History.CollidingBodyPairs(end);
+                    severity = logged.History.CollisionSeverityEstimateM(end);
+                    appliedPenalty = logged.History.CollisionPenalty(end);
+                    collisionDetected = true;
+                    if isDone && logged.Status == "severe_collision"
+                        found = true;
+                    end
                     break;
                 end
                 if isDone, break; end
             end
             if found, break; end
+            if collisionDetected, continue; end
         end
         if found, break; end
     end
     if found, break; end
 end
+
 if ~found
     error('Progress2:ObstacleFixtureNotFound', ...
-        ['No stationary test sphere producing an obstacle-only termination was found ' ...
-         'within the bounded search. This is not official Team 10 validation.']);
+        ['No stationary test sphere producing obstacle-only severe_collision termination ' ...
+         'was found within the bounded search. This is not official Team 10 validation.']);
 end
+
 report = struct('Status', logged.Status, 'IsDone', isDone, 'Reward', reward, ...
     'FixtureCenter', fixture.Center, 'FixtureRadius', fixture.Radius, ...
-    'SelfCollision',false,'ObstacleCollision',true,'Recovered',true, ...
-    'CollisionStep',collisionStep,'CollisionPairs',collisionPairs, ...
-    'SeverityEstimateM',severity,'AppliedCollisionPenalty',appliedPenalty, ...
-    'RecoveryReward',recoveryReward,'RecoveryDone',recoveryDone, ...
+    'SelfCollision', false, 'ObstacleCollision', true, ...
+    'Recovered', false, 'CollisionTerminated', true, ...
+    'CollisionStep', collisionStep, 'CollisionPairs', collisionPairs, ...
+    'SeverityEstimateM', severity, 'AppliedCollisionPenalty', appliedPenalty, ...
     'History', logged.History, 'ConfigurationLabel', cfg.provenance.configurationLabel, ...
     'FixtureLabel', 'test-only stationary sphere; not an official task obstacle');
+
 project = setup_project();
-logDirectory = fullfile(project.Results, 'logs');
+logDirectory = fullfile(project.Results,'logs');
 if ~isfolder(logDirectory), mkdir(logDirectory); end
-save(fullfile(logDirectory, 'obstacle_collision_test_fixture.mat'), 'report');
+save(fullfile(logDirectory,'obstacle_collision_test_fixture.mat'),'report');
 end
 
 function q = make_full_configuration(robot, joints, armQ, fingerOpening)
