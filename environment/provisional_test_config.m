@@ -26,6 +26,7 @@ cfg.collisionMode = 'penalty'; % apply a graded penalty AND terminate on actual 
 cfg.collisionTolerance = 0.001; % m proximity band used by the severity estimate
 cfg.collisionPenaltyMax = cfg.reward.collisionPenalty;
 cfg.collisionPenaltyScale = 0.05;
+cfg.collisionTerminationSeverity = cfg.collisionTolerance; % any detected contact terminates
 
 % Establish the central FK route used to place one stationary sphere between
 % the start and target regions. The sphere intersects the straight-line segment;
@@ -123,6 +124,33 @@ if ~self.Valid || self.Collision || ~world.Valid || world.Collision
     error('Progress2:ProvisionalReadyPoseCollision', ...
         'Candidate ready pose is not clear of self-collision and the fixed sphere.');
 end
+startSeparations=world.Separation(:,end);
+startSeparations=startSeparations(isfinite(startSeparations) & startSeparations>=0);
+if isempty(startSeparations)
+    error('Progress2:MissingStartObstacleClearance','Could not compute start-to-obstacle clearance.');
+end
+cfg.provisional.StartObstacleClearanceM=min(startSeparations);
+
+targetClearances=zeros(size(targetArms,1),1);
+for targetIndex=1:size(targetArms,1)
+    qSample=homeConfiguration(robot);
+    qSample(joints.ArmIndices)=targetArms(targetIndex,:);
+    qSample(joints.FingerIndices)=cfg.gripperPositions;
+    sampleWorld=check_robot_obstacle_collision(robot,qSample,obstacle);
+    if ~sampleWorld.Valid || sampleWorld.SelfCollision || sampleWorld.Collision
+        error('Progress2:ProvisionalTargetCollision', ...
+            'Generated target sample %d failed final obstacle collision validation.',targetIndex);
+    end
+    sampleSeparations=sampleWorld.Separation(:,end);
+    sampleSeparations=sampleSeparations(isfinite(sampleSeparations) & sampleSeparations>=0);
+    if isempty(sampleSeparations)
+        error('Progress2:MissingTargetObstacleClearance', ...
+            'Could not compute obstacle clearance for target sample %d.',targetIndex);
+    end
+    targetClearances(targetIndex)=min(sampleSeparations);
+end
+cfg.provisional.TargetObstacleClearanceM=min(targetClearances);
+
 targetSelf = check_robot_self_collision(robot,qTargetFull);
 targetWorld = check_robot_obstacle_collision(robot,qTargetFull,obstacle);
 if ~targetSelf.Valid || targetSelf.Collision || ~targetWorld.Valid || targetWorld.Collision
