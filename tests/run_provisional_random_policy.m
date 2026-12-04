@@ -1,5 +1,28 @@
-function report = run_provisional_random_policy(robot, cfg, caseSet)
+function report = run_provisional_random_policy(robot, cfg, caseSet, options)
 %RUN_PROVISIONAL_RANDOM_POLICY Evaluate a random baseline on a fixed case set.
+% Optional options.Visualize=true shows the actual robot during all episodes.
+% Visualization only replays the same baseline; it does not train an agent.
+if nargin < 4 || isempty(options), options = struct(); end
+defaults = struct('Visualize',false,'VisualizationFrequency',10, ...
+    'PauseSeconds',0.015,'EpisodePauseSeconds',0.30);
+optionNames = fieldnames(options);
+for optionIndex = 1:numel(optionNames)
+    defaults.(optionNames{optionIndex}) = options.(optionNames{optionIndex});
+end
+options = defaults;
+if ~islogical(options.Visualize) || ~isscalar(options.Visualize) || ...
+        ~isnumeric(options.VisualizationFrequency) || ...
+        ~isscalar(options.VisualizationFrequency) || ...
+        ~isfinite(options.VisualizationFrequency) || ...
+        options.VisualizationFrequency < 1 || ...
+        options.VisualizationFrequency ~= floor(options.VisualizationFrequency) || ...
+        ~isnumeric(options.PauseSeconds) || ~isscalar(options.PauseSeconds) || ...
+        ~isfinite(options.PauseSeconds) || options.PauseSeconds < 0 || ...
+        ~isnumeric(options.EpisodePauseSeconds) || ~isscalar(options.EpisodePauseSeconds) || ...
+        ~isfinite(options.EpisodePauseSeconds) || options.EpisodePauseSeconds < 0
+    error('Progress2:InvalidRandomPolicyDisplayOptions', ...
+        'Display must be logical; visualization frequency must be a positive integer; pauses must be nonnegative.');
+end
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 if nargin < 2 || isempty(cfg), cfg = provisional_test_config(robot); end
 if nargin < 3 || isempty(caseSet)
@@ -12,6 +35,11 @@ else
         'Note','Caller supplied saved fixed case set.');
 end
 project = setup_project();
+addpath(fullfile(project.Root,'visualization'));
+viewer = [];
+if options.Visualize
+    viewer = view_robot_environment(cfg);
+end
 caseDirectory = fullfile(project.Results,'tables');
 logDirectory = fullfile(project.Results,'logs');
 figureDirectory = fullfile(project.Results,'figures');
@@ -50,6 +78,11 @@ for k = 1:count
     caseCfg = prepare_task_config(robot,caseCfg);
     shared = struct('Robot',robot,'Config',caseCfg,'JointInfo',robotInfo);
     [obs,logged] = reset_environment(shared);
+    if options.Visualize
+        viewer.UpdateLogged(logged,k,0,0);
+        drawnow;
+        if options.PauseSeconds > 0, pause(options.PauseSeconds); end
+    end
     if numel(obs) ~= 17 || any(~isfinite(obs)) || ...
             max(abs(logged.Q(robotInfo.ArmIndices)-arm)) > 1e-12
         error('Progress2:EvaluationResetMismatch','Evaluation reset %d did not reproduce its fixed case.',k);
@@ -60,6 +93,19 @@ for k = 1:count
         [~,r,done,logged] = step_environment(action,logged,shared);
         if ~isfinite(r), error('Progress2:NonfiniteEvaluationReward','Case %d returned a nonfinite reward.',k); end
         episodeReturn = episodeReturn+r;
+        if options.Visualize && ...
+                (mod(logged.StepCount,options.VisualizationFrequency)==0 || done)
+            viewer.UpdateLogged(logged,k,r,episodeReturn);
+            if done
+                if options.EpisodePauseSeconds > 0
+                    pause(options.EpisodePauseSeconds);
+                end
+            elseif options.PauseSeconds > 0
+                pause(options.PauseSeconds);
+            else
+                drawnow limitrate;
+            end
+        end
         if done, break; end
     end
     if logged.Status == "running"
@@ -73,6 +119,8 @@ for k = 1:count
     startText(k) = string(mat2str(arm,8));
     targetText(k) = string(mat2str(caseSet(k).Target,8));
     histories{k} = logged.History;
+    fprintf('Random episode %02d/%02d: %-18s steps=%3d return=% .4f finalError=%.4f m\\n', ...
+        k,count,char(reason(k)),steps(k),totalReturn(k),finalError(k));
 end
 records = table((1:count)',success,totalReturn,steps,finalError,reason,startText,targetText, ...
     repmat(cfg.evalSeed,count,1),repmat(policySeed,count,1), ...
@@ -85,7 +133,9 @@ report = struct('CaseCount',count,'EvalSeed',cfg.evalSeed,'PolicySeed',policySee
     'Success',success,'TotalReturn',totalReturn,'NumSteps',steps, ...
     'FinalPositionError',finalError,'TerminationReason',reason,'Records',records, ...
     'CaseSet',caseSet,'StepHistories',{histories},'Generation',generation, ...
-    'Provenance',cfg.provenance.configurationLabel);
+    'Provenance',cfg.provenance.configurationLabel, ...
+    'Visualized',options.Visualize, ...
+    'VisualizationFrequency',options.VisualizationFrequency);
 save(fullfile(logDirectory,'provisional_random_policy_30_cases.mat'),'report');
 fig=figure('Visible','off','Name','Provisional random-policy baseline');
 tiledlayout(fig,1,3);
