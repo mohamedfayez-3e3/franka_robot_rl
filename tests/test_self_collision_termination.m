@@ -4,9 +4,12 @@ function report = test_self_collision_termination(robot)
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 baseCfg = task_config();
 joints = robot_joint_info(robot);
-armBefore = [-1.72476853 -0.9837259254 0.2744501972 -0.6171816895 ...
-    0.826679751 2.235974006 -0.1306024907];
-action = zeros(1,7); action(6) = baseCfg.maxIncrement;
+% Re-discovered against the updated link7 collision box in URDF commit
+% urdf_update. Safe start has no self-contact; a -0.01 rad step on joint6
+% produces the link5|link7 collision pair.
+armBefore = [-1.3050820838 1.0238710776 2.3995996225 0.0174588419 ...
+    2.7210001032 -1.6874816357 -2.2346783865];
+action = zeros(1,7); action(6) = -baseCfg.maxIncrement;
 armAfter = armBefore + action;
 target = [0.65 0.30 0.60];
 fixture = struct('Center',[10 10 10],'Radius',0.05);
@@ -18,9 +21,10 @@ selfBefore = check_robot_self_collision(robot,qBefore);
 selfAfter = check_robot_self_collision(robot,qAfter);
 worldBefore = check_robot_obstacle_collision(robot,qBefore,obstacle);
 worldAfter = check_robot_obstacle_collision(robot,qAfter,obstacle);
-if ~selfBefore.Valid || ~selfAfter.Valid || selfBefore.Collision || ~selfAfter.Collision
+if ~selfBefore.Valid || ~selfAfter.Valid || selfBefore.Collision || ~selfAfter.Collision || ...
+        ~any(string(selfAfter.CollisionPairs) == "link5|link7")
     error('Progress2:SelfCollisionFixtureInvalid', ...
-        'The checked one-step self-collision fixture no longer matches the imported robot geometry.');
+        'The updated one-step fixture must be clear before the action and produce link5|link7 contact after it.');
 end
 if ~worldBefore.Valid || ~worldAfter.Valid || worldBefore.Collision || worldAfter.Collision
     error('Progress2:SelfCollisionFixtureWorldCollision', ...
