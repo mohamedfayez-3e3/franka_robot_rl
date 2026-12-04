@@ -6,7 +6,7 @@ function cfg = prepare_task_config(robot, cfg)
 if ~isfield(cfg,'collisionMode'), cfg.collisionMode='penalty'; end
 if ~isfield(cfg,'collisionTolerance'), cfg.collisionTolerance=0.001; end
 if ~isfield(cfg,'collisionPenaltyScale'), cfg.collisionPenaltyScale=0.05; end
-if ~isfield(cfg,'collisionTerminationSeverity'), cfg.collisionTerminationSeverity=Inf; end
+if ~isfield(cfg,'collisionTerminationSeverity'), cfg.collisionTerminationSeverity=cfg.collisionTolerance; end
 if ~isfield(cfg,'collisionPenaltyMax')
     if isfield(cfg,'reward') && isfield(cfg.reward,'collisionPenalty')
         cfg.collisionPenaltyMax=cfg.reward.collisionPenalty;
