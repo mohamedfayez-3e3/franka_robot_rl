@@ -103,7 +103,9 @@ urdfSource = fullfile(projectRoot,'robot','URDF');
 if ~isfolder(urdfSource)
     error('Progress2:URDFPackageMissing','Could not find custom URDF package: %s',urdfSource);
 end
-copyfile(urdfSource,fullfile(packageDir,'robot','URDF'));
+robotDestination = fullfile(packageDir,'robot');
+if ~isfolder(robotDestination), mkdir(robotDestination); end
+copyfile(urdfSource,fullfile(robotDestination,'URDF'));
 
 % Include the settings and provenance used to interpret the evidence.
 copy_if_present(fullfile(projectRoot,'README.md'),fullfile(packageDir,'project_README.md'));
@@ -234,7 +236,7 @@ if startsWith(source,packageDir)
     value = extractAfter(source,strlength(packageDir)+1);
 else
     [~,name,ext] = fileparts(source);
-    value = name+ext;
+    value = [name ext];
 end
 value = strrep(char(value),filesep,'/');
 end
