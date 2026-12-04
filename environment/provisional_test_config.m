@@ -131,3 +131,62 @@ if ~targetSelf.Valid || targetSelf.Collision || ~targetWorld.Valid || targetWorl
 end
 cfg = prepare_task_config(robot,cfg);
 end
+
+function [targets,targetArms,targetRanges,generation] = ...
+    build_provisional_target_samples(robot,cfg,goalArm,obstacleCenter,obstacleRadius)
+%BUILD_PROVISIONAL_TARGET_SAMPLES Generate distinct, FK-reachable draft targets.
+% This is a test/configuration helper only. It never plans actions or runs IK
+% inside the RL environment; it samples joint poses and keeps collision-free
+% FK end-effector positions inside the configured workspace.
+seed=cfg.provisional.targetSamplingSeed;
+count=cfg.provisional.targetSampleCount;
+perturbation=cfg.provisional.targetJointPerturbationRad;
+joints=robot_joint_info(robot);
+oldRng=rng;
+rngCleanup=onCleanup(@() rng(oldRng)); %#ok<NASGU>
+rng(seed,'twister');
+obstacle=collisionSphere(obstacleRadius);
+obstacle.Pose(1:3,4)=obstacleCenter(:);
+targets=zeros(0,3);
+targetArms=zeros(0,7);
+attempts=0;
+maxAttempts=20000;
+while size(targets,1)<count && attempts<maxAttempts
+    attempts=attempts+1;
+    arm=goalArm+(2*rand(1,7)-1)*perturbation;
+    if any(arm<joints.ArmLower) || any(arm>joints.ArmUpper), continue; end
+    q=homeConfiguration(robot);
+    q(joints.ArmIndices)=arm;
+    q(joints.FingerIndices)=cfg.gripperPositions;
+    self=check_robot_self_collision(robot,q);
+    if ~self.Valid || self.Collision, continue; end
+    world=check_robot_obstacle_collision(robot,q,obstacle);
+    if ~world.Valid || world.SelfCollision || world.Collision, continue; end
+    T=getTransform(robot,q,cfg.eeName);
+    point=world_to_task_points(robot,T(1:3,4)');
+    if any(point<cfg.box(:,1)') || any(point>cfg.box(:,2)'), continue; end
+    if point(1)>=0.40, continue; end
+    if norm(point-obstacleCenter)<=obstacleRadius+0.005, continue; end
+    if ~isempty(targets) && any(vecnorm(targets-point,2,2)<0.005), continue; end
+    targets(end+1,:)=point; %#ok<AGROW>
+    targetArms(end+1,:)=arm; %#ok<AGROW>
+end
+if size(targets,1)~=count
+    error('Progress2:ProvisionalTargetsNotGenerated', ...
+        'Generated %d/%d distinct collision-free targets in %d attempts.', ...
+        size(targets,1),count,attempts);
+end
+lower=max(cfg.box(:,1)',min(targets,[],1)-1e-6);
+upper=min(cfg.box(:,2)',max(targets,[],1)+1e-6);
+if any(lower>=upper)
+    error('Progress2:DegenerateProvisionalTargetRange', ...
+        'Generated target samples did not span a nonzero range on every Cartesian axis.');
+end
+targetRanges=[lower(:) upper(:)];
+generation=struct('Seed',seed,'RequestedCount',count,'AcceptedCount',size(targets,1), ...
+    'Attempts',attempts,'JointPerturbationRad',perturbation, ...
+    'TargetRegionRule','FK targets inside starter workspace and task-frame x < 0.40 m', ...
+    'MinimumSeparationM',0.005,'AllSelfCollisionFree',true, ...
+    'AllObstacleCollisionFree',true,'AllInsideWorkspace',true, ...
+    'ConfigurationLabel','PROVISIONAL engineering samples; not Team 10 approved');
+end
