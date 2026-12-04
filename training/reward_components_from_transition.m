@@ -1,0 +1,36 @@
+function parts = reward_components_from_transition(previousDistance,logged,cfg,actualReward)
+%REWARD_COMPONENTS_FROM_TRANSITION Reconstruct logged reward terms.
+h=logged.History;
+distance=h.Distance(end);
+geometryValid=h.GeometryValid(end);
+collision=h.SelfCollision(end) || h.ObstacleCollision(end);
+jointViolation=h.JointLimitViolation(end);
+status=string(h.Status(end));
+progress=cfg.reward.progressScale*(previousDistance-distance);
+step=-cfg.reward.stepPenalty;
+success=0;
+appliedCollisionPenalty=h.CollisionPenalty(end);
+collisionPenalty=-appliedCollisionPenalty;
+jointLimitPenalty=0;
+if geometryValid && jointViolation
+    jointLimitPenalty=-cfg.reward.jointLimitPenalty;
+elseif geometryValid && ~collision && status=="success"
+    success=cfg.reward.successBonus;
+end
+total=progress+step+success+collisionPenalty+jointLimitPenalty;
+if abs(total-actualReward)>1e-8*max(1,abs(actualReward))
+    error('Progress2:RewardBreakdownMismatch', ...
+        'Logged reward components do not sum to calculate_reward output (%.12g vs %.12g).', ...
+        total,actualReward);
+end
+parts=struct('Progress',progress,'StepPenalty',step,'SuccessBonus',success, ...
+    'CollisionPenalty',collisionPenalty,'AppliedCollisionPenalty',appliedCollisionPenalty, ...
+    'JointLimitPenalty',jointLimitPenalty,'Total',total,'Distance',distance,'Status',status, ...
+    'SelfCollision',logical(h.SelfCollision(end)), ...
+    'ObstacleCollision',logical(h.ObstacleCollision(end)), ...
+    'CollidingBodyPairs',string(h.CollidingBodyPairs(end)), ...
+    'CollisionSeverityEstimateM',h.CollisionSeverityEstimateM(end), ...
+    'CollisionDetectionValid',logical(h.CollisionDetectionValid(end)), ...
+    'JointLimitViolation',logical(jointViolation), ...
+    'GeometryValid',logical(geometryValid));
+end
