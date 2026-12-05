@@ -1,0 +1,10 @@
+Test,Status,Detail
+"Reachable target and obstacle placement in link0 workspace",PASS,"target [0.3132 -0.2893 0.5794] m; start-target 0.3551 m; sphere intersects segment at t=0.550 with 0.0350 m offset"
+"Approved base transform, custom robot, link7 FK and rlFunctionEnv",PASS,"7 arm + 2 gripper joints; observation=17; action=7; model=C:\Projects\franka_robot_rl\robot\URDF\urdf\URDF.urdf"
+"20 independent valid resets",PASS,"20/20 valid; range +/- 0.010 rad"
+"Action clipping and closed gripper",PASS,"all 7 increments clipped to +/- 0.010 rad"
+"Joint-limit termination",PASS,"joint 1; status=joint_limit"
+"Obstacle collision termination",PASS,"step 3; pairs=link6|obstacle; severity=0.001 m; penalty=0.4877; terminated"
+"Self collision termination",PASS,"step 1; pairs=link5|link7; severity=0.001 m; penalty=0.4877; terminated"
+"Graded penalty formula, limits, and pair mapping",PASS,"minor 4.877; severe 91.79; max 100; pairs mapped"
+"Two deterministic action sequences",PASS,"route 131 steps, 0.3544 m to 0.0179 m, success; boundary sequence joint_limit"
