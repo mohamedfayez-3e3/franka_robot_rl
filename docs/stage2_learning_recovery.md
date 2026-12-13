@@ -30,7 +30,7 @@ Check `ByTermination` and the separate obstacle, self-collision and joint-limit 
 
 ## Validate and run the matched pair
 
-Run the cleanup regression from the MATLAB R2023a desktop before starting the matched pair. The first call checks deterministic evaluation, exploration and RNG restoration, and accounting on return and on a forced error. The optional second call opens the native Training Progress window for each arm, loads Stage 1 independently for each, and expects 256 transitions per arm.
+Run the cleanup regression from the MATLAB R2023a desktop before starting the matched pair. The first call checks deterministic evaluation, exploration, and accounting. It also checks CPU and GPU RNG restoration after a deliberately invalid temporary checkpoint produces a zero-transition recovery run. The optional second call opens the native Training Progress window for each arm, loads Stage 1 independently for each, and expects 256 transitions per arm. The smoke test checks restoration of each caller stream separately and compares the full RNG states recorded just before each `train` call in `training_stats.mat`.
 
 ```matlab
 cd('C:\Projects\franka_robot_rl');

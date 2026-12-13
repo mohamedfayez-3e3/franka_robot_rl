@@ -23,10 +23,8 @@ addParameter(p,'Recovery',[],@(x)isempty(x) || isscalar(x) && isstruct(x));
 addParameter(p,'Stage1Steps',[],@(x)isempty(x) || is_positive_integer(x));
 parse(p,varargin{:});
 settings = p.Results;
-mode = validatestring(settings.Mode,{'smoke','benchmark','official','recovery'});
-benchmark = strcmp(mode,'benchmark');
-official = strcmp(mode,'official');
-recovery = strcmp(mode,'recovery');
+settings.Mode = validatestring(settings.Mode,{'smoke','benchmark','official','recovery'});
+recovery = strcmp(settings.Mode,'recovery');
 assert(recovery == ~isempty(settings.Recovery),'Use run_ddpg_stage2_recovery for recovery experiments.');
 if recovery
     assert(stage == 2 && ~settings.ResumeStage2 && ~isempty(checkpoint) && ...
@@ -36,12 +34,31 @@ if recovery
     validateattributes(settings.Recovery.Steps,{'numeric'}, ...
         {'scalar','real','integer','>=',1,'<=',5000});
 end
-if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2 && ~recovery; end
-settings.Mode = mode;
 assert(stage == 2 || (isempty(settings.StageBudgetSteps) && isempty(settings.EarlierFailedAttemptSteps)), ...
     'StageBudgetSteps and EarlierFailedAttemptSteps apply only to Stage 2.');
 assert(~settings.ResumeStage2 || (stage == 2 && ~isempty(checkpoint)), ...
     'ResumeStage2 requires a final Stage 2 checkpoint.');
+if recovery
+    % The environment retains nested observers from run_training. Keep the
+    % caller RNG guards here so their lifetime ends with this call.
+    callerCpuRng = rng;
+    cpuRngCleanup = onCleanup(@() rng(callerCpuRng)); %#ok<NASGU>
+    try
+        callerGpuRng = parallel.gpu.rng;
+    catch cause
+        error('Progress3:GPUUnavailable','Could not capture the GPU RNG state: %s',cause.message);
+    end
+    gpuRngCleanup = onCleanup(@() parallel.gpu.rng(callerGpuRng)); %#ok<NASGU>
+end
+report = run_training(stage,checkpoint,settings);
+end
+
+function report = run_training(stage,checkpoint,settings)
+mode = settings.Mode;
+benchmark = strcmp(mode,'benchmark');
+official = strcmp(mode,'official');
+recovery = strcmp(mode,'recovery');
+if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2 && ~recovery; end
 fresh = stage == 1 || (stage == 2 && benchmark && isempty(checkpoint));
 hardware = stage1_device(settings.Device,settings.GPUIndex,settings.AllowCPUFallback);
 
@@ -111,14 +128,19 @@ end
 checkpointDir = fullfile(folder,'checkpoints');
 mkdir(checkpointDir);
 
-oldRng = rng;
-rngCleanup = onCleanup(@() rng(oldRng)); %#ok<NASGU>
 seed = cfg.trainSeed;
-if recovery, seed = settings.Recovery.Seed; end
+if recovery
+    seed = settings.Recovery.Seed;
+else
+    oldRng = rng;
+    rngCleanup = onCleanup(@() rng(oldRng)); %#ok<NASGU>
+end
 rng(seed,'twister');
 if strcmp(hardware.Resolved,'gpu')
-    previousGpuRng = parallel.gpu.rng;
-    gpuRngCleanup = onCleanup(@() parallel.gpu.rng(previousGpuRng)); %#ok<NASGU>
+    if ~recovery
+        previousGpuRng = parallel.gpu.rng;
+        gpuRngCleanup = onCleanup(@() parallel.gpu.rng(previousGpuRng)); %#ok<NASGU>
+    end
     parallel.gpu.rng(seed);
 end
 actualSteps = 0;
@@ -220,7 +242,10 @@ try
     end
     timer = tic;
     agent.UseExplorationPolicy = true;
-    if recovery, transfer.ExplorationEnabledAtTrain = agent.UseExplorationPolicy; end
+    if recovery
+        transfer.ExplorationEnabledAtTrain = agent.UseExplorationPolicy;
+        trainingRng = struct('CPU',rng,'GPU',parallel.gpu.rng);
+    end
     trainingStats = train(agent,env,trainOptions);
     if recovery
         recoveryProgress.Phase = 'post_training_gpu_wait';
@@ -309,7 +334,11 @@ if stage == 2
         'CountKnown',~isempty(settings.EarlierFailedAttemptSteps),'IncludedInOfficialTotals',false);
 end
 save(fullfile(folder,'trained_agent.mat'),'agent','cfg','agentOptions','hardware','transfer','accounting','-v7.3');
-save(fullfile(folder,'training_stats.mat'),'trainingStats','trainOptions','-v7.3');
+if recovery
+    save(fullfile(folder,'training_stats.mat'),'trainingStats','trainOptions','trainingRng','-v7.3');
+else
+    save(fullfile(folder,'training_stats.mat'),'trainingStats','trainOptions','-v7.3');
+end
 writetable(episodes,fullfile(folder,'episode_metrics.csv'));
 
 restored = load(fullfile(folder,'trained_agent.mat'),'agent');
