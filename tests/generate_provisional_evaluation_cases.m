@@ -1,14 +1,15 @@
-function [caseSet, targetSamples, generation] = generate_provisional_evaluation_cases(robot, cfg)
+function [caseSet, targetSamples, generation] = generate_provisional_evaluation_cases(robot, cfg, caseSeed, count)
 %GENERATE_PROVISIONAL_EVALUATION_CASES Generate a reproducible fixed test set.
-% evalSeed is used only here to create unseen cases. Policy actions use a
-% separate provisional policy seed in run_provisional_random_policy.
+% By default this generates held-out cases. Callers can supply a distinct
+% case seed and count for tuning without changing the environment config.
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 if nargin < 2 || isempty(cfg), cfg = provisional_test_config(robot); end
-count = cfg.provisional.evaluationCaseCount;
+if nargin < 3 || isempty(caseSeed), caseSeed = cfg.evalSeed; end
+if nargin < 4 || isempty(count), count = cfg.provisional.evaluationCaseCount; end
 joints = robot_joint_info(robot);
 oldRng = rng;
 rngCleanup = onCleanup(@() rng(oldRng));
-rng(cfg.evalSeed,'twister');
+rng(caseSeed,'twister');
 obstacle = collisionSphere(cfg.obstacleRadius);
 obstacle.Pose(1:3,4) = cfg.obstacleCenter(:);
 
@@ -19,7 +20,7 @@ maxAttempts = 20000;
 goal = cfg.provisional.targetArmConfiguration;
 while size(targetSamples,1) < count && targetAttempts < maxAttempts
     targetAttempts = targetAttempts+1;
-    arm = goal + (2*rand(1,7)-1)*0.04;
+    arm = goal + (2*rand(1,7)-1)*cfg.provisional.targetJointPerturbationRad;
     if any(arm < joints.ArmLower) || any(arm > joints.ArmUpper), continue; end
     q = homeConfiguration(robot);
     q(joints.ArmIndices) = arm;
@@ -36,11 +37,11 @@ while size(targetSamples,1) < count && targetAttempts < maxAttempts
     if any(point < cfg.box(:,1)') || any(point > cfg.box(:,2)') || ...
             any(point < cfg.targetXYZRanges(:,1)') || ...
             any(point > cfg.targetXYZRanges(:,2)') || ...
-            point(1) >= 0.40 || ...
-            norm(point-cfg.obstacleCenter) <= cfg.obstacleRadius+0.005
+            point(1) >= cfg.provisional.targetMaxX || ...
+            norm(point-cfg.obstacleCenter) <= cfg.obstacleRadius+cfg.provisional.targetMinimumSeparationM
         continue;
     end
-    if ~isempty(targetSamples) && any(vecnorm(targetSamples-point,2,2) < 0.005), continue; end
+    if ~isempty(targetSamples) && any(vecnorm(targetSamples-point,2,2) < cfg.provisional.targetMinimumSeparationM), continue; end
     targetSamples(end+1,:) = point; %#ok<AGROW>
     targetArms(end+1,:) = arm; %#ok<AGROW>
 end
@@ -50,7 +51,7 @@ if size(targetSamples,1) ~= count
         size(targetSamples,1),count,targetAttempts);
 end
 
-caseSet = repmat(struct('CaseId',0,'Seed',cfg.evalSeed, ...
+caseSet = repmat(struct('CaseId',0,'Seed',caseSeed, ...
     'InitialArmConfiguration',zeros(1,7),'Target',zeros(1,3), ...
     'ObstacleCenter',cfg.obstacleCenter,'ObstacleRadius',cfg.obstacleRadius, ...
     'TargetArmConfiguration',zeros(1,7)),count,1);
@@ -88,10 +89,12 @@ if size(acceptedStarts,1) ~= count
     error('Progress2:EvaluationStartGenerationFailed', ...
         'Only %d of %d distinct valid start states were generated.',size(acceptedStarts,1),count);
 end
-generation = struct('CaseCount',count,'EvalSeed',cfg.evalSeed, ...
+role = 'tuning';
+if caseSeed == cfg.evalSeed, role = 'final held-out evaluation'; end
+generation = struct('CaseCount',count,'CaseSeed',caseSeed,'EvalSeed',cfg.evalSeed, ...
+    'SetRole',role, ...
     'TargetAttempts',targetAttempts,'StartAttempts',startAttempts, ...
     'RejectedStarts',rejectedStarts, ...
     'TargetRegion',cfg.targetXYZRanges, ...
-    'CaseSetIsSeparateFromTraining',true, ...
-    'Note','No training or tuning code is present; this fixed set is saved separately.');
+    'CaseSetIsSeparateFromTraining',true);
 end

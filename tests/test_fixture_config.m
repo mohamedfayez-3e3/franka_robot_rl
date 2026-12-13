@@ -33,12 +33,6 @@ cfg.obstacleCenter = reshape(obstacleFixture.Center, 1, 3);
 cfg.obstacleRadius = obstacleFixture.Radius;
 cfg.reward = struct('progressScale', 1, 'successBonus', 10, ...
     'collisionPenalty', 10, 'jointLimitPenalty', 10, 'stepPenalty', 0.01);
-cfg.collisionMode='penalty';
-cfg.collisionTolerance=0.001;
-cfg.collisionPenaltyMax=cfg.reward.collisionPenalty;
-cfg.collisionPenaltyScale=0.05;
-% Progress 2 collision violations terminate after the graded penalty is applied.
-cfg.collisionTerminationSeverity=cfg.collisionTolerance;
 cfg.reachableTargetSamples = targetSamples;
 cfg.provenance.provisionalFields = {'startConfigRanges','qReady','obstacleCenter', ...
     'obstacleRadius','reward','reachableTargetSamples'};

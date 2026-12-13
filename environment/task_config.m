@@ -1,5 +1,6 @@
 function cfg = task_config(overrides)
-%TASK_CONFIG Fixed Progress 2 settings and explicitly missing Team 10 values.
+%TASK_CONFIG Shared requirements and template for team-supplied configurations.
+% Use working_task_config for the complete engineering configuration.
 cfg = struct();
 cfg.task = 'obstacle';
 
@@ -20,6 +21,7 @@ cfg.targetXYZRanges = cfg.box;
 cfg.startConfigRanges = NaN(7,2);
 cfg.qReady = NaN(1,7); % Custom-URDF ready pose still requires a valid approved value.
 cfg.eeName = 'link7';
+cfg.taskFrame = 'link0';
 cfg.gripperPositions = [-0.036 0.036];
 
 % Task and evaluation requirements stated in the project description.
@@ -35,6 +37,12 @@ cfg.netSize = struct('architecture','fullyConnected','hiddenUnits',128, ...
 % constants. Keep them distinct and fixed across the project.
 cfg.trainSeed = 42;
 cfg.evalSeed = 123;
+cfg.tuningSeed = 43; % existing DDPG validation seed; selected by the project
+
+% Shared engineering controls for the graded penalty.
+cfg.collisionMode = 'penalty';
+cfg.collisionTolerance = 0.001; % m
+cfg.collisionPenaltyScale = 0.05;
 
 % Team 10 task geometry and reward parameters remain unfilled.
 cfg.obstacleCenter = [NaN NaN NaN];
@@ -57,7 +65,8 @@ cfg.pandaReference = struct( ...
 
 cfg.provenance = struct( ...
     'starterFields', {{'task','dt','maxSteps','maxIncrement','box', ...
-        'posTol','budgetSteps','numEvalCases','netSize'}}, ...
+        'netSize'}}, ...
+    'briefFields', {{'posTol','budgetSteps','numEvalCases'}}, ...
     'teamProvidedFields', {{'targetXYZRanges','startConfigRanges','qReady', ...
         'obstacleCenter','obstacleRadius','reward'}}, ...
     'provisionalFields', {{'targetXYZRanges'}}, ...

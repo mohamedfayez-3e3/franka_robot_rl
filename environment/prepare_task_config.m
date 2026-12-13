@@ -1,22 +1,21 @@
 function cfg = prepare_task_config(robot, cfg)
 %PREPARE_TASK_CONFIG Validate configuration against the imported custom robot.
-% Collision controls are technical defaults selected by the user. The maximum
-% defaults to the existing collisionPenalty coefficient, which now acts as a
-% cap; the official task_config reward values remain untouched.
-if ~isfield(cfg,'collisionMode'), cfg.collisionMode='penalty'; end
-if ~isfield(cfg,'collisionTolerance'), cfg.collisionTolerance=0.001; end
-if ~isfield(cfg,'collisionPenaltyScale'), cfg.collisionPenaltyScale=0.05; end
-if ~isfield(cfg,'collisionTerminationSeverity'), cfg.collisionTerminationSeverity=cfg.collisionTolerance; end
-if ~isfield(cfg,'collisionPenaltyMax')
-    if isfield(cfg,'reward') && isfield(cfg.reward,'collisionPenalty')
-        cfg.collisionPenaltyMax=cfg.reward.collisionPenalty;
-    else
-        cfg.collisionPenaltyMax=NaN;
-    end
+% Supply defaults for configurations saved before the shared fields existed.
+defaults = task_config();
+fields = {'taskFrame','tuningSeed','collisionMode','collisionTolerance','collisionPenaltyScale'};
+for k = 1:numel(fields)
+    name = fields{k};
+    if ~isfield(cfg,name), cfg.(name) = defaults.(name); end
 end
 validate_task_parameters(cfg);
+% Expose the legacy alias in prepared configurations for existing consumers.
+cfg.collisionPenaltyMax = cfg.reward.collisionPenalty;
 cfg.obstacleCenter = reshape(cfg.obstacleCenter, 1, 3);
 joints = robot_joint_info(robot);
+cfg.armJointLimits = [joints.ArmLower(:), joints.ArmUpper(:)];
+cfg.fingerJointLimits = [joints.FingerLower(:), joints.FingerUpper(:)];
+task_frame_transform(robot);
+cfg.qReady = reshape(cfg.qReady, 1, 7);
 if ~any(strcmp(robot.BodyNames, cfg.eeName))
     error('Progress2:EndEffector', 'Configured end-effector frame %s is absent from the custom robot.', cfg.eeName);
 end
@@ -47,7 +46,9 @@ end
 end
 
 function targets = build_reachable_targets(robot, cfg, joints)
-% FK targets are retained only inside the official starter workspace box.
+% Retain FK targets that satisfy both collision checks and the target bounds.
+obstacle = collisionSphere(cfg.obstacleRadius);
+obstacle.Pose(1:3,4) = cfg.obstacleCenter(:);
 targets = zeros(cfg.reachabilitySampleCount, 3);
 accepted = 0;
 q = homeConfiguration(robot);
@@ -56,9 +57,12 @@ for attempt = 1:cfg.reachabilityMaxAttempts
     q(joints.ArmIndices) = joints.ArmLower + rand(1,7) .* (joints.ArmUpper - joints.ArmLower);
     self = check_robot_self_collision(robot, q);
     if ~self.Valid || self.Collision, continue; end
+    world = check_robot_obstacle_collision(robot, q, obstacle);
+    if ~world.Valid || world.SelfCollision || world.Collision, continue; end
     T = getTransform(robot, q, cfg.eeName);
     point = world_to_task_points(robot, T(1:3,4)');
-    if all(point >= cfg.targetXYZRanges(:,1)') && all(point <= cfg.targetXYZRanges(:,2)')
+    if all(point >= cfg.targetXYZRanges(:,1)') && all(point <= cfg.targetXYZRanges(:,2)') && ...
+            norm(point - cfg.obstacleCenter) > cfg.obstacleRadius
         accepted = accepted + 1;
         targets(accepted,:) = point;
         if accepted == cfg.reachabilitySampleCount, break; end
@@ -66,7 +70,7 @@ for attempt = 1:cfg.reachabilityMaxAttempts
 end
 if accepted == 0
     error('Progress2:NoReachableTargets', ...
-        'No self-collision-free FK samples fell within the configured workspace box.');
+        'No collision-free FK samples fell within the configured target ranges.');
 end
 targets = targets(1:accepted,:);
 end

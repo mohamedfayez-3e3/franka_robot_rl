@@ -15,18 +15,21 @@ assert(noCollision==0);
 assert(minor>0 && minor<0.1*cfg.collisionPenaltyMax);
 assert(moderate>minor && severe>moderate && maximum>=severe && maximum<=cfg.collisionPenaltyMax);
 
-% The graded penalty can be used without termination for diagnosis, but the
-% Progress 2 working policy terminates at the configured contact threshold.
-penaltyOnlyCfg=cfg;
-penaltyOnlyCfg.collisionTerminationSeverity=Inf;
-[~,penaltyOnlyStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
-    false,true,1,penaltyOnlyCfg);
+% Old saved configs may contain a severity threshold. Contact is terminal
+% even when that legacy field is present and set to Inf.
+legacyCfg=cfg;
+legacyCfg.collisionTerminationSeverity=Inf;
+[~,legacyStatus]=calculate_reward(0.01,0.21,true,cfg.collisionTolerance, ...
+    false,true,1,legacyCfg);
 [~,terminationStatus]=calculate_reward(0.2,0.21,true,cfg.collisionTolerance, ...
     false,true,1,cfg);
-assert(penaltyOnlyStatus=="running");
-assert(terminationStatus=="severe_collision");
-[~,invalidStatus]=calculate_reward(0.2,0.21,false,NaN,false,false,1,cfg);
+assert(legacyStatus=="severe_collision" && terminationStatus=="severe_collision");
+[~,invalidStatus]=calculate_reward(0.01,0.21,false,NaN,false,false,1,cfg);
 assert(invalidStatus=="invalid_geometry");
+[~,successStatus]=calculate_reward(cfg.posTol,0.21,false,0,false,true,1,cfg);
+[~,beforeLimit]=calculate_reward(0.2,0.21,false,0,false,true,cfg.maxSteps-1,cfg);
+[~,atLimit]=calculate_reward(0.2,0.21,false,0,false,true,cfg.maxSteps,cfg);
+assert(successStatus=="success" && beforeLimit=="running" && atLimit=="time_limit");
 
 % Updated custom-URDF self-contact fixture must map to link5|link7.
 armBefore=[-1.3050820838 1.0238710776 2.3995996225 0.0174588419 ...
@@ -64,7 +67,7 @@ assert(~invalidEstimate.Valid && ~invalidEstimate.Collision);
 
 report=struct('AllChecksPassed',true,'NoCollisionPenalty',noCollision, ...
     'MinorPenalty',minor,'ModeratePenalty',moderate,'SeverePenalty',severe, ...
-    'MaximumPenalty',maximum,'PenaltyOnlyStatus',penaltyOnlyStatus, ...
+    'MaximumPenalty',maximum,'LegacyThresholdStatus',legacyStatus, ...
     'TerminationStatus',terminationStatus, ...
     'SelfCollisionPairs',self.CollisionPairs, ...
     'ObstacleCollisionPairs',world.ObstacleCollisionPairs, ...

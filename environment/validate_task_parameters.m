@@ -13,7 +13,7 @@ for k = 1:size(fixed,1)
 end
 expectedBox = [0.30 0.65; -0.30 0.30; 0.15 0.60];
 if ~isfield(cfg, 'box') || ~isnumeric(cfg.box) || ~isequal(size(cfg.box), [3 2]) || ...
-        any(any(abs(cfg.box - expectedBox) > 10*eps))
+        any(~isfinite(cfg.box), 'all') || any(abs(cfg.box - expectedBox) > 10*eps, 'all')
     error('Progress2:StarterSettingMismatch', 'cfg.box must match the official starter workspace box.');
 end
 if ~isfield(cfg,'netSize') || ~isfield(cfg.netSize,'architecture') || ...
@@ -29,6 +29,9 @@ end
 if ~isfield(cfg, 'eeName') || ~strcmp(cfg.eeName, 'link7')
     error('Progress2:RobotSettingMismatch', 'cfg.eeName must identify the custom robot end-effector link7.');
 end
+if ~isfield(cfg, 'taskFrame') || ~strcmp(cfg.taskFrame, 'link0')
+    error('Progress2:RobotSettingMismatch', 'The task frame must be link0.');
+end
 if ~isfield(cfg, 'gripperPositions') || ~isequal(cfg.gripperPositions, [-0.036 0.036])
     error('Progress2:RobotSettingMismatch', ...
         'Gripper positions must remain finger1=-0.036 m and finger2=+0.036 m.');
@@ -40,30 +43,14 @@ if ~isfield(cfg,'collisionTolerance') || ~isnumeric(cfg.collisionTolerance) || .
         ~isscalar(cfg.collisionTolerance) || ~isfinite(cfg.collisionTolerance) || cfg.collisionTolerance<=0
     error('Progress2:CollisionTolerance','collisionTolerance must be a positive finite distance in metres.');
 end
-maxIsMissingOfficialValue=isfield(cfg,'reward') && isfield(cfg.reward,'collisionPenalty') && ...
-    isnumeric(cfg.reward.collisionPenalty) && isscalar(cfg.reward.collisionPenalty) && ...
-    isnan(cfg.reward.collisionPenalty) && isfield(cfg,'collisionPenaltyMax') && ...
-    isnumeric(cfg.collisionPenaltyMax) && isscalar(cfg.collisionPenaltyMax) && isnan(cfg.collisionPenaltyMax);
-if ~isfield(cfg,'collisionPenaltyMax') || ~isnumeric(cfg.collisionPenaltyMax) || ...
-        ~isscalar(cfg.collisionPenaltyMax) || ...
-        (~isfinite(cfg.collisionPenaltyMax) && ~maxIsMissingOfficialValue) || cfg.collisionPenaltyMax<=0
-    error('Progress2:CollisionPenaltyMaximum', ...
-        'collisionPenaltyMax must be a finite nonnegative reward magnitude.');
-end
 if ~isfield(cfg,'collisionPenaltyScale') || ~isnumeric(cfg.collisionPenaltyScale) || ...
         ~isscalar(cfg.collisionPenaltyScale) || ~isfinite(cfg.collisionPenaltyScale) || cfg.collisionPenaltyScale<=0
     error('Progress2:CollisionPenaltyScale','collisionPenaltyScale must be a positive finite dimensionless value.');
 end
-if ~isfield(cfg,'collisionTerminationSeverity') || ...
-        ~isnumeric(cfg.collisionTerminationSeverity) || ~isscalar(cfg.collisionTerminationSeverity) || ...
-        isnan(cfg.collisionTerminationSeverity) || cfg.collisionTerminationSeverity<=0
-    error('Progress2:CollisionTerminationSeverity', ...
-        'collisionTerminationSeverity must be positive metres or Inf to disable collision-only termination.');
-end
-if ~isfield(cfg, 'trainSeed') || ~isfield(cfg, 'evalSeed') || ...
-        ~isscalar(cfg.trainSeed) || ~isscalar(cfg.evalSeed) || ...
-        cfg.trainSeed ~= 42 || cfg.evalSeed ~= 123 || cfg.trainSeed == cfg.evalSeed
-    error('Progress2:SeedMismatch', 'Use selected project seeds trainSeed=42 and evalSeed=123.');
+if ~isfield(cfg, 'trainSeed') || ~isequal(cfg.trainSeed,42) || ...
+        ~isfield(cfg, 'tuningSeed') || ~isequal(cfg.tuningSeed,43) || ...
+        ~isfield(cfg, 'evalSeed') || ~isequal(cfg.evalSeed,123)
+    error('Progress2:SeedMismatch', 'Use project seeds trainSeed=42, tuningSeed=43 and evalSeed=123.');
 end
 if ~isfield(cfg, 'reachabilitySampleCount') || ~isscalar(cfg.reachabilitySampleCount) || ...
         cfg.reachabilitySampleCount < 1 || cfg.reachabilitySampleCount ~= floor(cfg.reachabilitySampleCount) || ...
@@ -96,9 +83,9 @@ elseif any(cfg.startConfigRanges(:,1) > cfg.startConfigRanges(:,2))
     error('Progress2:InvalidStartConfigRanges', ...
         'Each row of cfg.startConfigRanges must satisfy min <= max.');
 end
-if ~isfield(cfg, 'qReady') || ~isnumeric(cfg.qReady) || numel(cfg.qReady) ~= 7 || any(~isfinite(cfg.qReady))
+if ~isfield(cfg, 'qReady') || ~isnumeric(cfg.qReady) || numel(cfg.qReady) ~= 7 || any(~isfinite(cfg.qReady), 'all')
     missingCount = missingCount + 1;
-    missing(missingCount) = "cfg.qReady (approved 7-joint custom-robot ready pose)";
+    missing(missingCount) = "cfg.qReady (7-joint custom-robot ready pose)";
 end
 if ~isfield(cfg, 'obstacleCenter') || ~isnumeric(cfg.obstacleCenter) || numel(cfg.obstacleCenter) ~= 3 || ...
         any(~isfinite(cfg.obstacleCenter), 'all')
@@ -123,6 +110,9 @@ if missingCount > 0
     missing = missing(1:missingCount);
     error('Progress2:MissingTaskParameters', ...
         'Missing official/team configuration values: %s', strjoin(missing, ', '));
+end
+if cfg.reward.collisionPenalty <= 0
+    error('Progress2:CollisionPenaltyMaximum', 'The collision penalty cap must be positive.');
 end
 end
 

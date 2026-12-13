@@ -1,17 +1,17 @@
 function cfg = ddpg_config(overrides)
 %DDPG_CONFIG DDPG run settings and source labels for Progress 2.
-% Default environment values use the project's explicitly provisional fixture
-% until Team 10 supplies/approves the missing environment parameters.
+% Default environment values come from the team's working engineering config.
 if nargin<1, overrides=struct(); end
 project=setup_project();
 robot=load_progress2_robot();
+defaults=task_config();
 base=struct();
-base.TrainingSteps=300000; % project-config value; verify final Team 10 budget
+base.TrainingSteps=defaults.budgetSteps; % project-config value; verify final Team 10 budget
 base.UseProvisionalEnvironment=true;
-base.TrainSeed=42;
-base.ValidationSeed=43; % separate from trainSeed and final evalSeed
+base.TrainSeed=defaults.trainSeed;
+base.ValidationSeed=defaults.tuningSeed; % separate from trainSeed and final evalSeed
 base.ValidationCaseCount=10;
-base.FinalEvalSeed=123; % metadata only; never used by this trainer
+base.FinalEvalSeed=defaults.evalSeed; % metadata only; never used by this trainer
 base.VisualizationFrequency=10;
 base.MovingAverageWindow=10;
 base.LogFlushFrequency=250;
@@ -43,17 +43,18 @@ if isfield(overrides,'EnvironmentConfig')
     base.EnvironmentConfig=prepare_task_config(robot,base.EnvironmentConfig);
     base.EnvironmentProvenance='User-supplied project environment configuration; verify authority';
 elseif base.UseProvisionalEnvironment
-    base.EnvironmentConfig=provisional_test_config(robot);
+    base.EnvironmentConfig=working_task_config(robot);
     base.EnvironmentProvenance='PROVISIONAL ENGINEERING ASSUMPTIONS - NOT INSTRUCTOR APPROVED';
 else
-    base.EnvironmentConfig=task_config();
-    base.EnvironmentConfig=prepare_task_config(robot,base.EnvironmentConfig);
-    base.EnvironmentProvenance='Team-provided environment configuration';
+    error('Progress2:EnvironmentConfigRequired', ...
+        'Supply EnvironmentConfig when UseProvisionalEnvironment is false.');
 end
 base.ProjectRoot=project.Root;
 base.RobotUrdf=project.Urdf;
-base.Network=struct('Architecture','fullyConnected','HiddenUnits',[128 128], ...
-    'Activation','relu','ActorType','deterministic','CriticCount',1);
+net=base.EnvironmentConfig.netSize;
+base.Network=struct('Architecture',net.architecture, ...
+    'HiddenUnits',repmat(net.hiddenUnits,1,net.numLayers), ...
+    'Activation',net.activation,'ActorType','deterministic','CriticCount',1);
 base.AgentSettingsProvenance='DDPG hyperparameters are design proposals; confirm with team before full run.';
 base.BudgetProvenance='300000 is the value recorded in task_config.m; final approval/calibration remains required.';
 integerFields={'TrainingSteps','ValidationCaseCount','VisualizationFrequency', ...
@@ -68,6 +69,9 @@ end
 if base.TrainingSteps<base.EnvironmentConfig.maxSteps
     error('Progress2:TrainingBudgetTooSmall', ...
         'TrainingSteps must be at least maxSteps to enforce a no-overshoot episode-boundary cap.');
+end
+if ~isequal(base.FinalEvalSeed,defaults.evalSeed)
+    error('Progress2:FinalEvaluationSeedReserved','Final evaluation seed 123 is reserved.');
 end
 if base.TrainSeed==base.ValidationSeed || base.TrainSeed==base.FinalEvalSeed || ...
         base.ValidationSeed==base.FinalEvalSeed

@@ -1,6 +1,6 @@
 function report = run_robot_environment_tests(resultsRoot, includeHeldOutBaseline, makePlots)
 %RUN_ROBOT_ENVIRONMENT_TESTS Validate the custom robot environment before training.
-% This runner uses provisional_test_config only. It never creates or trains an RL agent.
+% Validate the working engineering config without creating or training an agent.
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(fullfile(projectRoot,'code'),'-begin');
 addpath(fullfile(projectRoot,'environment'),'-begin');
@@ -49,7 +49,7 @@ fprintf('Robotics System Toolbox %s; Reinforcement Learning Toolbox %s\n', ...
 robot=[]; cfg=[]; joints=[]; frameReport=struct();
 try
     [robot,modelInfo]=load_progress2_robot();
-    cfg=provisional_test_config(robot);
+    cfg=working_task_config(robot);
     joints=robot_joint_info(robot);
     assert(modelInfo.ArmDOF==7 && modelInfo.GripperDOF==2);
     assert(isequal(joints.JointNames(joints.ArmIndices),"joint"+(1:7)'));
@@ -98,32 +98,53 @@ catch err
     fprintf('FAIL model/environment: %s\n',err.message);
 end
 
-limitReport=struct();obstacleReport=struct();selfReport=struct();
+limitReport=struct();obstacleReport=struct();selfReport=struct();gradedReport=struct();
 sequence1Report=struct();sequence2Report=struct();randomReport=struct();caseGeneration=struct();
 if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
     try
         oldRng=rng;resetCleanup=onCleanup(@() rng(oldRng));
         rng(cfg.provisional.resetSeed,'twister');
-        count=20;caseId=(1:count)';configurations=strings(count,1);
+        count=20;caseId=(1:count)';configurations=NaN(count,7);targets=NaN(count,3);
         limitValid=false(count,1);startWorkspaceValid=false(count,1);
-        obstacleClearance=zeros(count,1);selfValid=false(count,1);selfCollision=true(count,1);
-        obstacleValid=false(count,1);obstacleCollision=true(count,1);
-        observationValid=false(count,1);attempts=zeros(count,1);
+        startWithinRanges=false(count,1);targetWithinRanges=false(count,1);
+        targetReachable=false(count,1);stationarySphere=false(count,1);
+        obstacleClearance=NaN(count,1);selfValid=false(count,1);selfCollision=false(count,1);
+        obstacleValid=false(count,1);obstacleCollision=false(count,1);
+        observationValid=false(count,1);attempts=zeros(count,1);caseError=strings(count,1);
+        shared=struct('Robot',robot,'Config',cfg,'JointInfo',joints);
         for k=1:count
-            shared=struct('Robot',robot,'Config',cfg,'JointInfo',joints);
-            [obs,logged]=reset_environment(shared);
-            configurations(k)=string(mat2str(logged.Q,8));
+            try
+                [obs,logged]=reset_environment(shared);
+            catch err
+                caseError(k)=string(err.message);
+                continue;
+            end
+            arm=logged.Q(joints.ArmIndices);
+            configurations(k,:)=arm;
+            targets(k,:)=logged.Target;
+            startWithinRanges(k)=all(arm >= cfg.startConfigRanges(:,1)' & ...
+                arm <= cfg.startConfigRanges(:,2)');
+            targetWithinRanges(k)=all(logged.Target >= cfg.targetXYZRanges(:,1)' & ...
+                logged.Target <= cfg.targetXYZRanges(:,2)');
+            targetReachable(k)=ismember(logged.Target,cfg.reachableTargetSamples,'rows');
+            expectedPose=eye(4);
+            expectedPose(1:3,4)=cfg.obstacleCenter(:);
+            stationarySphere(k)=isa(logged.Obstacle,'collisionSphere') && ...
+                isequal(logged.Obstacle.Pose,expectedPose) && logged.Obstacle.Radius==cfg.obstacleRadius;
             limitValid(k)=all(logged.Q(joints.ArmIndices)>=joints.ArmLower & ...
                 logged.Q(joints.ArmIndices)<=joints.ArmUpper);
             startWorkspaceValid(k)=all(obs(8:10)'>=cfg.box(:,1)') && ...
                 all(obs(8:10)'<=cfg.box(:,2)');
             s=check_robot_self_collision(robot,logged.Q);
             o=check_robot_obstacle_collision(robot,logged.Q,logged.Obstacle);
-            obstacleSeparations=o.Separation(:,end);
-            obstacleSeparations=obstacleSeparations(isfinite(obstacleSeparations));
-            obstacleClearance(k)=min(obstacleSeparations);
+            if o.Valid
+                obstacleSeparations=o.Separation(:,end);
+                obstacleSeparations=obstacleSeparations(isfinite(obstacleSeparations));
+                if ~isempty(obstacleSeparations), obstacleClearance(k)=min(obstacleSeparations); end
+            end
             selfValid(k)=s.Valid;selfCollision(k)=s.Collision;
-            obstacleValid(k)=o.Valid;obstacleCollision(k)=o.Collision;
+            obstacleCollision(k)=o.Collision;
+            obstacleValid(k)=o.Valid && o.SelfCollision==s.Collision;
             expectedEE=getTransform(robot,logged.Q,cfg.eeName);
             expectedTaskEE=world_to_task_points(robot,expectedEE(1:3,4)');
             observationValid(k)=numel(obs)==17 && all(isfinite(obs)) && ...
@@ -135,15 +156,20 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
                 all(logged.Q(joints.FingerIndices)==cfg.gripperPositions);
             if isfield(logged,'ResetAttempts'),attempts(k)=logged.ResetAttempts;end
         end
-        resetTable=table(caseId,configurations,limitValid,startWorkspaceValid, ...
-            obstacleClearance,selfValid,selfCollision,obstacleValid,obstacleCollision, ...
-            observationValid,attempts, ...
-            'VariableNames',{'CaseId','Configuration','JointLimitsValid','StartWorkspaceValid', ...
-            'ObstacleSurfaceClearanceM','SelfCheckValid','SelfCollision', ...
-            'ObstacleCheckValid','ObstacleCollision','ObservationValid','Attempts'});
+        overallPass=limitValid & startWithinRanges & targetWithinRanges & targetReachable & ...
+            startWorkspaceValid & stationarySphere & obstacleClearance>0 & selfValid & ...
+            ~selfCollision & obstacleValid & ~obstacleCollision & observationValid;
+        resetTable=table(caseId,configurations,targets,limitValid,startWithinRanges, ...
+            targetWithinRanges,selfCollision,obstacleCollision,observationValid,overallPass, ...
+            startWorkspaceValid,targetReachable,stationarySphere,obstacleClearance,selfValid, ...
+            obstacleValid,attempts,caseError, ...
+            'VariableNames',{'CaseID','InitialArmConfiguration','TargetXYZ','JointLimitsValid', ...
+            'StartWithinConfigRanges','TargetWithinConfigRanges','SelfCollision', ...
+            'ObstacleCollision','ObservationValid','OverallPass','StartWorkspaceValid', ...
+            'TargetInReachableSamples','StationarySphere','ObstacleSurfaceClearanceM', ...
+            'SelfCheckValid','ObstacleCheckValid','Attempts','ResetError'});
         writetable(resetTable,fullfile(tableDir,'provisional_reset_validation_20.csv'));
-        allResetPass=all(limitValid & startWorkspaceValid & obstacleClearance>0 & selfValid & ~selfCollision & ...
-            obstacleValid & ~obstacleCollision & observationValid);
+        allResetPass=all(overallPass);
         save(fullfile(logDir,'provisional_reset_validation_20.mat'),'resetTable','allResetPass');
         assert(allResetPass,'At least one generated reset configuration failed validation.');
         results=add_result(results,'20 independent valid resets','PASS', ...
@@ -201,7 +227,7 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
             obstacleReport.Status=="severe_collision" && ...
             obstacleReport.ObstacleCollision && ~obstacleReport.SelfCollision && ...
             obstacleReport.AppliedCollisionPenalty>0 && ...
-            obstacleReport.SeverityEstimateM>=cfg.collisionTerminationSeverity);
+            obstacleReport.SeverityEstimateM>0);
         results=add_result(results,'Obstacle collision termination','PASS', ...
             sprintf('step %d; pairs=%s; severity=%.4g m; penalty=%.4g; terminated', ...
             obstacleReport.CollisionStep,obstacleReport.CollisionPairs, ...
@@ -209,7 +235,7 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
         fprintf('PASS obstacle collision termination\n');
     catch err
         obstacleReport=struct('Error',getReport(err,'extended','hyperlinks','off'));
-        results=add_result(results,'Obstacle collision penalty and recovery','FAIL',obstacleReport.Error);
+        results=add_result(results,'Obstacle collision termination','FAIL',obstacleReport.Error);
         fprintf('FAIL obstacle collision penalty and recovery: %s\n',err.message);
     end
     try
@@ -218,7 +244,7 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
             selfReport.Status=="severe_collision" && ...
             selfReport.SelfCollision && ~selfReport.ObstacleCollision && ...
             selfReport.AppliedCollisionPenalty>0 && ...
-            selfReport.SeverityEstimateM>=cfg.collisionTerminationSeverity);
+            selfReport.SeverityEstimateM>0);
         results=add_result(results,'Self collision termination','PASS', ...
             sprintf('step %d; pairs=%s; severity=%.4g m; penalty=%.4g; terminated', ...
             selfReport.CollisionStep,selfReport.CollisionPairs, ...
@@ -226,7 +252,7 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
         fprintf('PASS self collision termination\n');
     catch err
         selfReport=struct('Error',getReport(err,'extended','hyperlinks','off'));
-        results=add_result(results,'Self collision penalty and recovery','FAIL',selfReport.Error);
+        results=add_result(results,'Self collision termination','FAIL',selfReport.Error);
         fprintf('FAIL self collision penalty and recovery: %s\n',err.message);
     end
 
@@ -241,6 +267,23 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
         gradedReport=struct('Error',getReport(err,'extended','hyperlinks','off'));
         results=add_result(results,'Graded penalty formula, limits, and pair mapping','FAIL',gradedReport.Error);
         fprintf('FAIL graded collision penalty: %s\n',err.message);
+    end
+
+    try
+        shared=struct('Robot',robot,'Config',cfg,'JointInfo',joints);
+        [~,log]=reset_environment(shared);
+        assert(log.PreviousDistance > cfg.posTol);
+        log.StepCount=cfg.maxSteps-2;
+        [~,~,doneBefore,log]=step_environment(zeros(7,1),log,shared);
+        [~,~,doneAt,log]=step_environment(zeros(7,1),log,shared);
+        assert(~doneBefore && doneAt && log.Status=="time_limit" && ...
+            log.StepCount==400 && abs(log.ElapsedTime-20)<1e-12);
+        save(fullfile(logDir,'episode_limit_evidence.mat'),'log','doneBefore','doneAt');
+        results=add_result(results,'400-step episode limit','PASS', ...
+            'Zero action at steps 399 and 400; time_limit at 20 s.');
+    catch err
+        results=add_result(results,'400-step episode limit','FAIL', ...
+            getReport(err,'extended','hyperlinks','off'));
     end
 
     try
@@ -327,8 +370,6 @@ if ~isempty(robot) && ~isempty(cfg) && ~isempty(joints)
     else
         fprintf('SKIP random baseline: includeHeldOutBaseline=false; no evaluation cases were loaded.\n');
     end
-else
-    modelReport=struct();obsInfo=[];actInfo=[];initialObservation=[];
 end
 statusTable=struct2table(results);
 report=struct('Metadata',metadata,'Configuration',cfg,'Checks',statusTable, ...
