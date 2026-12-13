@@ -8,17 +8,20 @@ root = fileparts(fileparts(mfilename('fullpath')));
 addpath(root,fullfile(root,'code'),fullfile(root,'environment'), ...
     fullfile(root,'functions'),fullfile(root,'training'));
 verify_accounting_cleanup();
-stage1_device('gpu',gpuIndex,false);
 cpuRng = rng;
-gpuRng = parallel.gpu.rng;
 cpuCleanup = onCleanup(@() rng(cpuRng)); %#ok<NASGU>
+gpuRng = parallel.gpu.rng;
 gpuCleanup = onCleanup(@() parallel.gpu.rng(gpuRng)); %#ok<NASGU>
+stage1_device('gpu',gpuIndex,false);
 verify_evaluation_cleanup(checkpoint);
+verify_recovery_rng_on_error(gpuIndex);
 report = struct('Passed',true,'Smoke',[]);
 if runSmoke
     report.Smoke = struct();
-    report.Smoke.Control = verify_smoke(checkpoint,gpuIndex,'preserve');
-    report.Smoke.FreshCritic = verify_smoke(checkpoint,gpuIndex,'fresh');
+    [report.Smoke.Control,controlRng] = verify_smoke(checkpoint,gpuIndex,'preserve');
+    [report.Smoke.FreshCritic,freshRng] = verify_smoke(checkpoint,gpuIndex,'fresh');
+    assert(isequal(controlRng.CPU,freshRng.CPU),'Smoke arms entered training with different CPU RNG states.');
+    assert(isequal(controlRng.GPU,freshRng.GPU),'Smoke arms entered training with different GPU RNG states.');
 end
 end
 
@@ -40,7 +43,7 @@ gpuRng = parallel.gpu.rng;
 assert_no_cleanup_warning(output);
 assert(result.Steps > 0 && result.Steps <= cfg.maxSteps && result.RequestedMinusGreedyRMS == 0);
 assert(agent.UseExplorationPolicy,'Evaluation failed to restore enabled exploration.');
-assert(isequal(rng,cpuRng) && isequal(parallel.gpu.rng,gpuRng));
+assert_rng_restored(cpuRng,gpuRng,'Deterministic evaluation');
 
 % Force a known reset error after the evaluator sets exploration to false.
 badShared = shared;
@@ -49,13 +52,13 @@ output = evalc(['expect_error(@() evaluate_stage2_policy(agent,badShared),' ...
     '''Progress2:NoValidResetConfiguration'');']);
 assert_no_cleanup_warning(output);
 assert(agent.UseExplorationPolicy,'Evaluation failed to restore exploration on error.');
-assert(isequal(rng,cpuRng) && isequal(parallel.gpu.rng,gpuRng));
+assert_rng_restored(cpuRng,gpuRng,'Deterministic evaluation after reset error');
 
 agent.UseExplorationPolicy = false;
 output = evalc('evaluate_stage2_policy(agent,shared);');
 assert_no_cleanup_warning(output);
 assert(~agent.UseExplorationPolicy,'Evaluation failed to preserve disabled exploration.');
-assert(isequal(rng,cpuRng) && isequal(parallel.gpu.rng,gpuRng));
+assert_rng_restored(cpuRng,gpuRng,'Evaluation with exploration already disabled');
 assert(agent.ExperienceBuffer.Length == replayLength && ...
     isequal(ddpg_parameters(getActor(agent)),actor) && ...
     isequal(ddpg_parameters(getCritic(agent)),critic), ...
@@ -118,13 +121,29 @@ cleanup = state.flushOnExit(); %#ok<NASGU>
 error('Progress3:InjectedRecoveryFailure','Intentional recovery error.');
 end
 
-function run = verify_smoke(checkpoint,gpuIndex,criticInitialization)
+function verify_recovery_rng_on_error(gpuIndex)
+% Force checkpoint loading to fail after the runner seeds both streams.
+invalidCheckpoint = [tempname '.mat'];
+cfg = struct('curriculumStage',1);
+save(invalidCheckpoint,'cfg');
+cleanup = onCleanup(@() delete(invalidCheckpoint)); %#ok<NASGU>
+cpuRng = rng;
+gpuRng = parallel.gpu.rng;
+output = evalc(['expect_error(@() run_ddpg_stage2_recovery(invalidCheckpoint,' ...
+    '''GPUIndex'',gpuIndex,''Seed'',137,''Steps'',1),''Progress3:InvalidStage1Checkpoint'');']);
+assert_no_cleanup_warning(output);
+assert_rng_restored(cpuRng,gpuRng,'Recovery after checkpoint load error');
+end
+
+function [run,trainingRng] = verify_smoke(checkpoint,gpuIndex,criticInitialization)
+gpuProbe = gpuArray(single(1));
 cpuRng = rng;
 gpuRng = parallel.gpu.rng;
 [output,run] = evalc(['run_ddpg_stage2_recovery(checkpoint,''GPUIndex'',gpuIndex,' ...
     '''Steps'',256,''CriticInitialization'',criticInitialization)']);
 assert_no_cleanup_warning(output);
-assert(isequal(rng,cpuRng) && isequal(parallel.gpu.rng,gpuRng));
+assert_rng_restored(cpuRng,gpuRng,sprintf('Recovery smoke (%s critic)',criticInitialization));
+assert(gather(gpuProbe) == 1,'Recovery reset the active GPU.');
 assert(run.Transfer.ExplorationEnabledAtTrain && run.Transfer.ReplayLengthBeforeTraining == 0);
 assert(run.Transfer.ActorWeightsPreserved && ...
     run.Transfer.CriticWeightsPreserved == strcmp(criticInitialization,'preserve'));
@@ -134,9 +153,20 @@ progress = read_accounting(run.OutputDirectory);
 assert(progress.ActualSteps == run.ActualSteps && progress.RequestedSteps == 256 && ...
     progress.OfficialStage2StepsAdded == 0 && strcmp(progress.Status,'completed') && ...
     strcmp(progress.Phase,'finished'));
-saved = load(fullfile(run.OutputDirectory,'training_stats.mat'),'trainOptions','trainingStats');
+saved = load(fullfile(run.OutputDirectory,'training_stats.mat'),'trainOptions','trainingStats','trainingRng');
 assert(strcmp(saved.trainOptions.Plots,'training-progress') && ...
     max([saved.trainingStats.TotalAgentSteps]) == run.ActualSteps);
+trainingRng = saved.trainingRng;
+assert(trainingRng.CPU.Seed == 44,'Recovery used an unexpected CPU training seed.');
+assert(trainingRng.GPU.Seed == 44,'Recovery used an unexpected GPU training seed.');
+end
+
+function assert_rng_restored(cpuRng,gpuRng,context)
+cpuRestored = isequal(rng,cpuRng);
+gpuRestored = isequal(parallel.gpu.rng,gpuRng);
+assert(cpuRestored,'Progress3:RecoveryCPURngChanged', ...
+    '%s changed the caller CPU RNG. GPU RNG restored: %d.',context,gpuRestored);
+assert(gpuRestored,'Progress3:RecoveryGPURngChanged','%s changed the caller GPU RNG.',context);
 end
 
 function progress = read_accounting(folder)
