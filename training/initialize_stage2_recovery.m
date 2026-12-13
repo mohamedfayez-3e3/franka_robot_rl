@@ -1,7 +1,5 @@
 function [agent,transfer] = initialize_stage2_recovery(checkpoint,cfg,settings)
-%INITIALIZE_STAGE2_RECOVERY Rebuild both arms with identical target/reset rules.
-% A new DDPG constructor initializes targets from the supplied online models
-% and starts fresh optimizers and replay. The only model difference is critic weights.
+%INITIALIZE_STAGE2_RECOVERY Rebuild the agent with fresh optimizers and replay.
 metadata = load(checkpoint,'-regexp','^(cfg|accounting)$');
 assert(isfield(metadata,'cfg') && isfield(metadata.cfg,'curriculumStage'), ...
     'Expected a final Stage 1 or long-distance recovery checkpoint.');
@@ -29,6 +27,18 @@ assert(strcmpi(actor.UseDevice,'gpu') && strcmpi(savedCritic.UseDevice,'gpu'), .
     'Recovery requires a GPU Stage 1 or intermediate checkpoint.');
 actorWeights = ddpg_parameters(actor);
 criticWeights = ddpg_parameters(savedCritic);
+obsInfo = getObservationInfo(source);
+actInfo = getActionInfo(source);
+transfer.SourceMaxJointIncrement = metadata.cfg.maxIncrement;
+transfer.MaxJointIncrement = cfg.maxIncrement;
+transfer.ActorOutputScaleChanged = cfg.maxIncrement ~= metadata.cfg.maxIncrement;
+if transfer.ActorOutputScaleChanged
+    assert(metadata.cfg.curriculumStage == 1 && strcmp(settings.CriticInitialization,'fresh') && ...
+        strcmp(settings.LearningRate,'original'),'Progress3:ActionIncrementTransfer', ...
+        'Changing the action limit requires a Stage 1 checkpoint, fresh critic and original learning rates.');
+    actInfo = joint_increment_action_spec(cfg.maxIncrement);
+    actor = rescale_actor(actor,obsInfo,actInfo,cfg.maxIncrement);
+end
 sourceExploration = ddpg_exploration_settings(source);
 opts = source.AgentOptions;
 transfer.OriginalActorLearnRate = opts.ActorOptimizerOptions.LearnRate;
@@ -49,7 +59,7 @@ critic = savedCritic;
 if strcmp(settings.CriticInitialization,'fresh')
     previousRng = rng;
     rngCleanup = onCleanup(@() rng(previousRng));
-    critic = create_ddpg_critic(getObservationInfo(source),getActionInfo(source),'gpu');
+    critic = create_ddpg_critic(obsInfo,actInfo,'gpu');
     clear rngCleanup
 end
 agent = rlDDPGAgent(actor,critic,opts);
@@ -66,4 +76,21 @@ transfer.OptimizerState = 'new in both arms';
 transfer.ReplayLengthBeforeTraining = 0;
 transfer.ActorLearnRate = opts.ActorOptimizerOptions.LearnRate;
 transfer.CriticLearnRate = opts.CriticOptimizerOptions.LearnRate;
+end
+
+function actor = rescale_actor(source,obsInfo,actInfo,maxJointIncrement)
+% Stage 1 uses a sequential network ending in tanh and a fixed scale.
+% Keep reconstruction from advancing the RNG used to initialize the critic.
+cpuRng = rng;
+cpuCleanup = onCleanup(@() rng(cpuRng)); %#ok<NASGU>
+gpuRng = parallel.gpu.rng;
+gpuCleanup = onCleanup(@() parallel.gpu.rng(gpuRng)); %#ok<NASGU>
+model = getModel(source);
+graph = layerGraph(model.Layers);
+scale = scalingLayer('Name','actionScale','Scale',maxJointIncrement);
+graph = replaceLayer(graph,'actionScale',scale);
+actor = rlContinuousDeterministicActor(dlnetwork(graph),obsInfo,actInfo, ...
+    'ObservationInputNames',{'observation'});
+actor.UseDevice = source.UseDevice;
+actor = setLearnableParameters(actor,getLearnableParameters(source));
 end

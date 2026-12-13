@@ -1,10 +1,11 @@
-function cfg = stage2_config(robot,stageBudgetSteps,variant)
+function cfg = stage2_config(robot,stageBudgetSteps,variant,maxJointIncrement)
 %STAGE2_CONFIG Fixed-target reaching with the original task obstacle.
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 if nargin < 2 || isempty(stageBudgetSteps), stageBudgetSteps = 60000; end
 if nargin < 3, variant = 'original'; end
 variant = validatestring(variant,{'original','long-distance'});
 cfg = working_task_config(robot);
+if nargin >= 4 && ~isempty(maxJointIncrement), cfg.maxIncrement = maxJointIncrement; end
 cfg.curriculumStage = 2;
 cfg.budgetSteps = stageBudgetSteps;
 cfg.trainSeed = 44;

@@ -75,8 +75,14 @@ else
         settings.StageBudgetSteps = previous.cfg.budgetSteps;
     end
     variant = 'original';
-    if recovery, variant = settings.Recovery.Environment; end
-    cfg = stage2_config(robot,settings.StageBudgetSteps,variant);
+    maxJointIncrement = [];
+    if recovery
+        variant = settings.Recovery.Environment;
+        if isfield(settings.Recovery,'MaxJointIncrement')
+            maxJointIncrement = settings.Recovery.MaxJointIncrement;
+        end
+    end
+    cfg = stage2_config(robot,settings.StageBudgetSteps,variant,maxJointIncrement);
     settings.StageBudgetSteps = cfg.budgetSteps;
     if settings.ResumeStage2
         [agent,transfer,parentSteps,priorStageSteps] = resume_stage2_agent(checkpoint,hardware.Resolved,cfg);
@@ -115,6 +121,9 @@ folder = fullfile(root,'results','progress3','ddpg',sprintf('stage_%02d',stage),
 if recovery
     label = sprintf('%s_%s_%s',settings.Recovery.Environment, ...
         settings.Recovery.CriticInitialization,settings.Recovery.LearningRate);
+    if cfg.maxIncrement ~= 0.01
+        label = sprintf('%s_max_increment_%.3f',label,cfg.maxIncrement);
+    end
     folder = fullfile(fileparts(folder),'recovery',label, ...
         char(datetime('now','Format','yyyyMMdd_HHmmss_SSS')));
 end
@@ -373,6 +382,7 @@ if recovery
     writetable(evaluations,fullfile(folder,'deterministic_evaluation.csv'));
     report.InitialDeterministic = initialEvaluation;
     report.FinalDeterministic = finalEvaluation;
+    report.MaxJointIncrement = cfg.maxIncrement;
     report.TrainingRates = struct('Success',mean(episodes.Success), ...
         'ConstraintViolation',mean(episodes.SelfCollision | episodes.ObstacleCollision | ...
         episodes.JointLimit | episodes.InvalidGeometry), ...

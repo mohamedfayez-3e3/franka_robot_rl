@@ -74,6 +74,49 @@ Each arm independently loads the approved Stage 1 checkpoint. Use the same seed,
 
 Using a newly constructed agent in each arm controls for target initialization and optimizer history. The saved OU parameters are checked, but the private noise state and decay history are fresh. DDPG remains the algorithm. The test replays a planned collision-free route through both environments, then checks actor identity, critic initialization, empty replay, OU parameters and GPU inference without training. Route planning is confined to the test.
 
+## Compare 0.02 rad with the 0.01 rad fresh-critic baseline
+
+`MaxJointIncrement` defaults to `0.01`. Set it to `0.02` with the original obstacle, fresh critic and original learning rates. The runner transfers the Stage 1 actor's learnable parameters, replaces its final scale with 0.02, and constructs the critic with the same seven action bounds as the actor and environment. The sample time is 0.05 seconds and the episode limit is 400 steps. The actor rescaling preserves the checkpoint's public exploration noise parameters in radians. Compare with the **fresh-critic** 0.01 rad recovery to hold critic initialization constant. The 0.02 rad runs use their own results directory label.
+
+From the MATLAB R2023a desktop, run the non-training checks and the 256-transition smoke test before the longer experiment. The smoke test checks inference on the GPU and saves and reloads the trained agent.
+
+```matlab
+cd('C:\Projects\franka_robot_rl');
+addpath('tests');
+stage1 = fullfile(pwd,'results','progress3','ddpg','stage_01', ...
+    'official_gpu_20261213_161446_579','trained_agent.mat');
+assert(isfile(stage1));
+validation = test_stage2_action_increment(stage1,1);
+assert(validation.Passed);
+disp(validation.IntermediateCollision);
+smoke = test_stage2_action_increment(stage1,1,true);
+assert(smoke.Passed && smoke.Smoke.ActualSteps == 256 && smoke.Smoke.ReloadVerified);
+```
+
+After both checks pass, use the same seed and budget as the existing baseline. Native Training Progress stays enabled with robot rendering disabled.
+
+```matlab
+common = {'Environment','original','CriticInitialization','fresh','LearningRate','original', ...
+    'Seed',44,'Steps',5000,'GPUIndex',1,'Stage1Steps',12414};
+larger = run_ddpg_stage2_recovery(stage1,common{:},'MaxJointIncrement',0.02);
+% Reproduce the baseline only if its existing run is unavailable.
+% baseline = run_ddpg_stage2_recovery(stage1,common{:},'MaxJointIncrement',0.01);
+disp(larger.TrainingRates)
+disp(larger.FinalDeterministic.ActionAtLimitFraction)
+```
+
+### Intermediate collision check
+
+The step callback checks collision at the joint pose after clipping and applying a whole action. The limit increase doubles the maximum unsampled displacement per joint. An independent Flexible Collision Library (FCL) calculation used the checked-in URDF, convex hulls of its collision meshes, the link7 collision box and the original 0.05 m sphere. It found the following signed separations between `link6` and the sphere along the fixture in `test_stage2_action_increment`. A negative separation indicates overlap.
+
+| Fraction of the action | Signed separation |
+|---|---:|
+| Start | +0.261 mm |
+| Halfway | −0.253 mm |
+| End | +0.297 mm |
+
+The full action fits the 0.02 rad bound and has clear endpoints. The first half fits the 0.01 rad bound and samples the contact. The MATLAB fixture checks for that difference using the existing callbacks. In the same offline model, a route from the standard reset to the fixed target fit in 194 steps at 0.02 rad with collision samples at intervals of at most 0.001 rad per joint. The MATLAB validation searches for and replays its own route using the project collision checks and samples the interior of each replayed step. Both checks sample discrete poses, with untested intervals between samples.
+
 ## Optional experiments
 
 Change one learning rate after reviewing the initial pair. Run each option from the same Stage 1 checkpoint and use the same critic arm, seed and task as the comparison. The example uses the fresh critic.
