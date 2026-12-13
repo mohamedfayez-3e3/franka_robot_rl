@@ -34,6 +34,9 @@ if any(cfg.gripperPositions < joints.FingerLower) || any(cfg.gripperPositions > 
     error('Progress2:GripperLimits', 'Configured closed gripper positions violate imported finger limits.');
 end
 if ~isfield(cfg, 'reachableTargetSamples') || isempty(cfg.reachableTargetSamples)
+    if isfield(cfg,'obstacleEnabled') && ~cfg.obstacleEnabled
+        error('Progress3:Stage1TargetRequired','Supply the fixed FK target for Stage 1.');
+    end
     cfg.reachableTargetSamples = build_reachable_targets(robot, cfg, joints);
 end
 if ~isnumeric(cfg.reachableTargetSamples) || size(cfg.reachableTargetSamples,2) ~= 3 || ...

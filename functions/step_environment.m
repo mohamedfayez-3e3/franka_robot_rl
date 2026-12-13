@@ -15,7 +15,12 @@ candidate(joints.FingerIndices) = cfg.gripperPositions;
 logged.StepCount = logged.StepCount + 1;
 logged.ElapsedTime = logged.StepCount * cfg.dt;
 self = check_robot_self_collision(robot, candidate);
-environment = check_robot_obstacle_collision(robot, candidate, logged.Obstacle);
+if isempty(logged.Obstacle) && isfield(cfg,'obstacleEnabled') && ~cfg.obstacleEnabled
+    environment = struct('Valid',true,'Collision',false,'SelfCollision',self.Collision, ...
+        'ObstacleCollisionPairs',strings(0,1));
+else
+    environment = check_robot_obstacle_collision(robot, candidate, logged.Obstacle);
+end
 T = getTransform(robot, candidate, cfg.eeName);
 ee = world_to_task_points(robot, T(1:3,4)');
 distance = norm(ee - logged.Target);
