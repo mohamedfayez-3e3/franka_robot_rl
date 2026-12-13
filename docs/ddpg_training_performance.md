@@ -2,9 +2,9 @@
 
 ## Step accounting and run status
 
-Stage 2 is allocated 60,000 **environment transitions**. The native Training Progress field for maximum episodes shows 60,000 because the runner sets `MaxEpisodes` equal to the transition budget. Each episode takes at least one transition and can take up to 400. `StopTrainingCriteria='GlobalStepCount'` and `StopTrainingValue` stop training at the segment budget. The environment marks the last permitted transition terminal if needed, and rejects any later step. The runner compares both MATLAB's cumulative and per-episode transition counts against its callback count.
+Stage 2 defaults to 60,000 **environment transitions**. See [the experimental 200,000-transition extension](task03_stage2_training.md#extend-an-existing-stage-2-run) for the resume command and short validation. The native Training Progress field for maximum episodes shows the segment budget because the runner sets `MaxEpisodes` equal to the transition budget. Each episode takes at least one transition and can take up to 400. `StopTrainingCriteria='GlobalStepCount'` and `StopTrainingValue` stop training at the segment budget. The environment marks the last permitted transition terminal if needed, and rejects any later step. The runner compares both MATLAB's cumulative and per-episode transition counts against its callback count.
 
-The runner cross-checks the supplied Stage 1 count when the checkpoint or its companion files provide official counts. With 12,414 approved Stage 1 steps, Stage 2 can bring the official cumulative total to 72,414. A resumed Stage 2 segment has only the remaining steps. The final checkpoint records the prior Stage 2 steps, the segment's observed count, and the total official Stage 2 steps. Smoke and benchmark steps never increase the official total. The segment budget boundary can introduce a terminal sample in replay.
+The runner cross-checks the supplied Stage 1 count when the checkpoint or its companion files provide official counts. With 12,414 approved Stage 1 steps, the original Stage 2 allocation brings the official cumulative total to 72,414 and the extension brings it to 212,414. A resumed Stage 2 segment has only the remaining steps. The final checkpoint records the prior Stage 2 steps, the segment's observed count, and the total official Stage 2 steps. Smoke and benchmark steps never increase the official total. The segment budget boundary can introduce a terminal sample in replay.
 
 The reported 357 episodes in 752 seconds is about 0.47 episodes/s. Use the `TotalAgentSteps` column to calculate steps/s for that run. The episode count alone cannot give training throughput, especially if premature terminations become more frequent. CPU utilization aggregates cores and the Windows GPU 3D counter does not measure CUDA compute. Look at the GPU compute engine or `nvidia-smi -l 1` during the run and use steps/s for the device comparison.
 
@@ -83,7 +83,7 @@ With approval to spend the official allocation, begin Stage 2 from the same Stag
 official = run_ddpg_stage2(parent,'Mode','official','Stage1Steps',12414, ...
     'Device','gpu','GPUIndex',1,'Visualize',false,'ShowTrainingProgress',true);
 
-% Or point runFolder at a completed or cleanly stopped official Stage 2 run.
+% Or resume a cleanly stopped official Stage 2 run with unused allocation.
 stage2 = fullfile(runFolder,'trained_agent.mat');
 resumeProbe = run_ddpg_stage2(stage2,'ResumeStage2',true,'Mode','benchmark', ...
     'BenchmarkSteps',512,'Device','gpu','GPUIndex',1,'ShowTrainingProgress',false);
