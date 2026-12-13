@@ -153,8 +153,8 @@ trainOptions = rlTrainingOptions('MaxEpisodes',budget,'MaxStepsPerEpisode',cfg.m
     'StopTrainingValue',budget,'SaveAgentCriteria','none', ...
     'SaveAgentDirectory',checkpointDir,'Plots',plotMode,'UseParallel',false,'Verbose',false);
 if settings.CheckpointEveryEpisodes > 0
-    trainOptions.SaveAgentValue = settings.CheckpointEveryEpisodes;
     trainOptions.SaveAgentCriteria = 'EpisodeCount';
+    trainOptions.SaveAgentValue = settings.CheckpointEveryEpisodes;
 end
 
 if settings.Profile
