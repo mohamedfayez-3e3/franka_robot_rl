@@ -1,8 +1,12 @@
 function [observation, logged] = reset_environment(shared)
 %RESET_ENVIRONMENT Sample a valid arm start and one target for the episode.
 robot = shared.Robot; cfg = shared.Config; joints = shared.JointInfo;
-obstacle = collisionSphere(cfg.obstacleRadius);
-obstacle.Pose(1:3,4) = cfg.obstacleCenter(:);
+obstacleEnabled = ~isfield(cfg,'obstacleEnabled') || cfg.obstacleEnabled;
+obstacle = [];
+if obstacleEnabled
+    obstacle = collisionSphere(cfg.obstacleRadius);
+    obstacle.Pose(1:3,4) = cfg.obstacleCenter(:);
+end
 
 accepted = false;
 lastSelfCollision = false; lastWorldCollision = false;
@@ -20,13 +24,15 @@ for attempt = 1:cfg.reachabilityMaxAttempts
     lastSelfCollision = self.Collision;
     if self.Collision, continue; end
 
-    world = check_robot_obstacle_collision(robot, q, obstacle);
-    if ~world.Valid
-        error('Progress2:ObstacleCollisionCheckFailed', ...
-            'Reset robot/world check failed: %s', world.Error);
+    if obstacleEnabled
+        world = check_robot_obstacle_collision(robot, q, obstacle);
+        if ~world.Valid
+            error('Progress2:ObstacleCollisionCheckFailed', ...
+                'Reset robot/world check failed: %s', world.Error);
+        end
+        lastWorldCollision = world.Collision;
+        if world.SelfCollision || world.Collision, continue; end
     end
-    lastWorldCollision = world.Collision;
-    if world.SelfCollision || world.Collision, continue; end
     accepted = true;
     break;
 end
@@ -38,7 +44,10 @@ if ~accepted
 end
 
 targets = cfg.reachableTargetSamples;
-eligible = find(vecnorm(targets - cfg.obstacleCenter, 2, 2) > cfg.obstacleRadius);
+eligible = 1:size(targets,1);
+if obstacleEnabled
+    eligible = find(vecnorm(targets - cfg.obstacleCenter, 2, 2) > cfg.obstacleRadius);
+end
 if isempty(eligible)
     error('Progress2:ObstacleBlocksAllTargets', ...
         'The obstacle leaves no reachable target sample outside its radius.');

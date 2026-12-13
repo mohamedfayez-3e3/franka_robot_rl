@@ -5,6 +5,17 @@ if ~isfield(cfg, 'task') || ~strcmp(cfg.task, 'obstacle')
 end
 fixed = {'dt',0.05; 'maxSteps',400; 'maxIncrement',0.01; 'posTol',0.02; ...
     'budgetSteps',300000; 'numEvalCases',30};
+% The standard task remains the default for saved Progress 2 configurations.
+stage1 = isfield(cfg,'curriculumStage') && isequal(cfg.curriculumStage,1);
+if stage1
+    fixed{4,2} = 0.05;
+    fixed{5,2} = 40000;
+    if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,false)
+        error('Progress3:Stage1Obstacle','Stage 1 requires obstacleEnabled=false.');
+    end
+elseif isfield(cfg,'obstacleEnabled') && ~isequal(cfg.obstacleEnabled,true)
+    error('Progress2:ObstacleRequired','The full task requires the obstacle.');
+end
 for k = 1:size(fixed,1)
     name = fixed{k,1}; expected = fixed{k,2};
     if ~isfield(cfg, name) || ~isnumeric(cfg.(name)) || ~isscalar(cfg.(name)) || cfg.(name) ~= expected
@@ -92,8 +103,12 @@ if ~isfield(cfg, 'obstacleCenter') || ~isnumeric(cfg.obstacleCenter) || numel(cf
     missingCount = missingCount + 1;
     missing(missingCount) = "cfg.obstacleCenter (one stationary XYZ position)";
 end
+if stage1 && (~isfield(cfg,'obstacleCenter') || ~isequal(cfg.obstacleCenter,[0 0 0]) || ...
+        ~isfield(cfg,'obstacleRadius') || ~isequal(cfg.obstacleRadius,0))
+    error('Progress3:Stage1ObstacleEncoding','Use zero XYZ and radius for the disabled obstacle.');
+end
 if ~isfield(cfg, 'obstacleRadius') || ~isnumeric(cfg.obstacleRadius) || ~isscalar(cfg.obstacleRadius) || ...
-        ~isfinite(cfg.obstacleRadius) || cfg.obstacleRadius <= 0
+        ~isfinite(cfg.obstacleRadius) || (~stage1 && cfg.obstacleRadius <= 0)
     missingCount = missingCount + 1;
     missing(missingCount) = "cfg.obstacleRadius (positive metres)";
 end
