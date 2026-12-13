@@ -1,6 +1,7 @@
 function report = train_ddpg_curriculum_stage(stage,checkpoint,varargin)
 %TRAIN_DDPG_CURRICULUM_STAGE Shared runner for the approved Stage 1 and Stage 2 tasks.
 validateattributes(stage,{'numeric'},{'scalar','integer','>=',1,'<=',2});
+checkpoint = char(checkpoint);
 defaultDevice = 'cpu';
 if stage == 2, defaultDevice = 'gpu'; end
 p = inputParser;
@@ -11,31 +12,55 @@ addParameter(p,'AllowCPUFallback',false,@(x)islogical(x) && isscalar(x));
 addParameter(p,'Visualize',false,@(x)islogical(x) && isscalar(x));
 addParameter(p,'ShowTrainingProgress',true,@(x)islogical(x) && isscalar(x));
 addParameter(p,'VisualizationFrequency',10,@is_positive_integer);
-addParameter(p,'CheckpointEveryEpisodes',10,@is_positive_integer);
+addParameter(p,'CheckpointEveryEpisodes',0,@is_nonnegative_integer);
+addParameter(p,'BenchmarkSteps',512,@(x)is_positive_integer(x) && x >= 256 && x <= 1000);
+addParameter(p,'Profile',false,@(x)islogical(x) && isscalar(x));
+addParameter(p,'SaveCurves',[],@(x)isempty(x) || (islogical(x) && isscalar(x)));
+addParameter(p,'ResumeStage2',false,@(x)islogical(x) && isscalar(x));
 addParameter(p,'Stage1Steps',[],@(x)isempty(x) || is_positive_integer(x));
 parse(p,varargin{:});
 settings = p.Results;
 mode = validatestring(settings.Mode,{'smoke','benchmark','official'});
+benchmark = strcmp(mode,'benchmark');
+official = strcmp(mode,'official');
+if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark; end
+settings.Mode = mode;
+assert(~settings.ResumeStage2 || (stage == 2 && ~isempty(checkpoint)), ...
+    'ResumeStage2 requires a final Stage 2 checkpoint.');
+fresh = stage == 1 || (stage == 2 && benchmark && isempty(checkpoint));
 hardware = stage1_device(settings.Device,settings.GPUIndex,settings.AllowCPUFallback);
 
 root = fileparts(fileparts(mfilename('fullpath')));
 robot = load_progress2_robot();
 transfer = struct();
 parentSteps = 0;
+priorStageSteps = 0;
 if stage == 1
     cfg = stage1_config(robot);
 else
-    if isempty(settings.Stage1Steps) || settings.Stage1Steps > 40000
-        error('Progress3:Stage1StepsRequired','Supply the actual official Stage 1 steps (1–40000).');
-    end
-    parentSteps = settings.Stage1Steps;
-    [agent,transfer] = load_stage2_agent(checkpoint,hardware.Resolved);
     cfg = stage2_config(robot);
+    if settings.ResumeStage2
+        [agent,transfer,parentSteps,priorStageSteps] = resume_stage2_agent(checkpoint,hardware.Resolved,cfg);
+        assert(isempty(settings.Stage1Steps) || settings.Stage1Steps == parentSteps, ...
+            'Stage1Steps disagrees with the saved curriculum accounting.');
+    elseif ~fresh
+        if isempty(settings.Stage1Steps) || settings.Stage1Steps > 40000
+            error('Progress3:Stage1StepsRequired','Supply the actual official Stage 1 steps (1–40000).');
+        end
+        parentSteps = settings.Stage1Steps;
+        [agent,transfer] = load_stage2_agent(checkpoint,hardware.Resolved);
+        assert(isempty(transfer.ParentOfficialSteps) || transfer.ParentOfficialSteps == parentSteps, ...
+            'Stage1Steps disagrees with the checkpoint or its training statistics.');
+    end
 end
-if strcmp(mode,'official')
-    budget = cfg.budgetSteps;
+remaining = cfg.budgetSteps - priorStageSteps;
+assert(remaining > 0,'This checkpoint already completed the official Stage 2 allocation.');
+if official
+    budget = remaining;
+elseif benchmark
+    budget = min(settings.BenchmarkSteps,remaining);
 else
-    budget = 1000;
+    budget = min(1000,remaining);
 end
 folder = fullfile(root,'results','progress3','ddpg',sprintf('stage_%02d',stage), ...
     sprintf('%s_%s_%s',mode,hardware.Resolved, ...
@@ -48,6 +73,11 @@ mkdir(checkpointDir);
 oldRng = rng;
 rngCleanup = onCleanup(@() rng(oldRng)); %#ok<NASGU>
 rng(cfg.trainSeed,'twister');
+if strcmp(hardware.Resolved,'gpu')
+    previousGpuRng = parallel.gpu.rng;
+    gpuRngCleanup = onCleanup(@() parallel.gpu.rng(previousGpuRng)); %#ok<NASGU>
+    parallel.gpu.rng(cfg.trainSeed);
+end
 actualSteps = 0;
 episodeReturns = zeros(budget,1);
 episodeStatus = strings(budget,1);
@@ -55,14 +85,19 @@ selfContacts = false(budget,1);
 obstacleContacts = false(budget,1);
 jointViolations = false(budget,1);
 invalidGeometry = false(budget,1);
+episodeDiagnostics = NaN(budget,8);
+discountedReturns = NaN(budget,1);
+environmentSeconds = 0;
+loggingSeconds = 0;
+renderingSeconds = 0;
 robotFigure = [];
 robotAxes = [];
 if settings.Visualize
     robotFigure = figure('Name',sprintf('Stage %d DDPG training',stage));
     robotAxes = axes('Parent',robotFigure);
 end
-env = create_environment(robot,cfg,@observe,budget);
-if stage == 1
+env = create_environment(robot,cfg,@observe,budget,@record_environment_time);
+if fresh
     [agent,~,networkSpec] = create_ddpg_agent(getObservationInfo(env), ...
         getActionInfo(env),cfg,struct('UseDevice',hardware.Resolved));
 else
@@ -73,34 +108,28 @@ else
     assert(isequal(observations.Dimension,[17 1]) && isequal(actions.Dimension,[7 1]) && ...
         isequal(actions.LowerLimit,actionSpec.LowerLimit) && ...
         isequal(actions.UpperLimit,actionSpec.UpperLimit), ...
-        'Stage 1 checkpoint specs do not match the Stage 2 environment.');
+        'Checkpoint specs do not match the Stage 2 environment.');
 end
 
-actor = getActor(agent);
-critic = getCritic(agent);
-hardware.ActorUseDevice = char(actor.UseDevice);
-hardware.CriticUseDevice = char(critic.UseDevice);
-assert(strcmpi(hardware.ActorUseDevice,hardware.Resolved) && ...
-    strcmpi(hardware.CriticUseDevice,hardware.Resolved), ...
-    'Actor and critic must both use the resolved device.');
-hardware.SaveExperienceBufferWithAgent = isprop(agent.AgentOptions,'SaveExperienceBufferWithAgent');
-hardware.ResetExperienceBufferBeforeTraining = isprop(agent.AgentOptions,'ResetExperienceBufferBeforeTraining');
-if stage == 1 && (hardware.SaveExperienceBufferWithAgent || hardware.ResetExperienceBufferBeforeTraining)
+if fresh
     opts = agent.AgentOptions;
-    if hardware.SaveExperienceBufferWithAgent, opts.SaveExperienceBufferWithAgent = true; end
-    if hardware.ResetExperienceBufferBeforeTraining, opts.ResetExperienceBufferBeforeTraining = true; end
+    opts.SaveExperienceBufferWithAgent = true;
+    opts.ResetExperienceBufferBeforeTraining = true;
     agent.AgentOptions = opts;
 end
 agentOptions = agent.AgentOptions;
+agent.UseExplorationPolicy = true;
+transfer.Exploration = ddpg_exploration_settings(agent);
+transfer.ReplayCapacity = agentOptions.ExperienceBufferLength;
+transfer.MiniBatchSize = agentOptions.MiniBatchSize;
+transfer.DiscountFactor = agentOptions.DiscountFactor;
+transfer.ReplayLengthBeforeTraining = agent.ExperienceBuffer.Length;
 
 initialActor = ddpg_parameters(getActor(agent));
 initialCritic = ddpg_parameters(getCritic(agent));
 shared = struct('Robot',robot,'Config',cfg,'JointInfo',robot_joint_info(robot));
 referenceObservation = reset_environment(shared);
-referenceAction = getAction(actor,{referenceObservation});
-referenceQ = getValue(critic,{referenceObservation},{to_cpu(referenceAction)});
-assert(all(isfinite(to_cpu(referenceAction))) && isscalar(to_cpu(referenceQ)) && ...
-    isfinite(to_cpu(referenceQ)),'Initial actor or critic inference was invalid.');
+hardware = verify_ddpg_device(agent,referenceObservation,hardware);
 writelines(string(jsonencode(hardware,'PrettyPrint',true)),fullfile(folder,'hardware_info.txt'));
 save(fullfile(folder,'stage_config.mat'),'cfg','settings','hardware','budget','networkSpec','agentOptions','transfer','parentSteps');
 
@@ -108,30 +137,57 @@ plotMode = 'none';
 if settings.ShowTrainingProgress, plotMode = 'training-progress'; end
 trainOptions = rlTrainingOptions('MaxEpisodes',budget,'MaxStepsPerEpisode',cfg.maxSteps, ...
     'ScoreAveragingWindowLength',20,'StopTrainingCriteria','GlobalStepCount', ...
-    'StopTrainingValue',budget,'SaveAgentCriteria','EpisodeCount', ...
-    'SaveAgentValue',settings.CheckpointEveryEpisodes,'SaveAgentDirectory',checkpointDir, ...
-    'Plots',plotMode,'UseParallel',false,'Verbose',false);
+    'StopTrainingValue',budget,'SaveAgentCriteria','none', ...
+    'SaveAgentDirectory',checkpointDir,'Plots',plotMode,'UseParallel',false,'Verbose',false);
+if settings.CheckpointEveryEpisodes > 0
+    trainOptions.SaveAgentValue = settings.CheckpointEveryEpisodes;
+    trainOptions.SaveAgentCriteria = 'EpisodeCount';
+end
 
+if settings.Profile
+    profile clear
+    profile on
+    profileCleanup = onCleanup(@() profile('off'));
+end
+if strcmp(hardware.Resolved,'gpu'), wait(gpuDevice); end
 timer = tic;
 try
     trainingStats = train(agent,env,trainOptions);
+    if strcmp(hardware.Resolved,'gpu'), wait(gpuDevice); end
 catch cause
+    if settings.Profile, clear profileCleanup; end
     save(fullfile(checkpointDir,'interrupted_agent.mat'),'agent','actualSteps','-v7.3');
     rethrow(cause);
 end
 elapsedSeconds = toc(timer);
+if settings.Profile
+    clear profileCleanup
+    profileInfo = profile('info');
+    save(fullfile(folder,'matlab_profile.mat'),'profileInfo','-v7.3');
+end
 
 actorChanged = parameters_changed(initialActor,getActor(agent));
 criticChanged = parameters_changed(initialCritic,getCritic(agent));
-if stage == 2
-    transfer.ReplayLengthAfterTraining = agent.ExperienceBuffer.Length;
-    assert(transfer.ReplayLengthAfterTraining <= actualSteps, ...
-        'Stage 2 replay contains more transitions than the current run produced.');
-end
+transfer.ReplayLengthAfterTraining = agent.ExperienceBuffer.Length;
+assert(transfer.ReplayLengthAfterTraining >= transfer.ReplayLengthBeforeTraining && ...
+    transfer.ReplayLengthAfterTraining <= min(transfer.ReplayCapacity, ...
+    transfer.ReplayLengthBeforeTraining + actualSteps), ...
+    'Replay length is inconsistent with the saved buffer and current transitions.');
 trainingSteps = max([0; reshape([trainingStats.TotalAgentSteps],[],1)]);
-assert(trainingSteps == actualSteps && actualSteps <= budget, ...
-    'The training statistics and environment transition counts disagree.');
 rows = numel([trainingStats.EpisodeIndex]);
+if trainingSteps ~= actualSteps || actualSteps > budget || ...
+        ~isequal(reshape([trainingStats.EpisodeIndex],[],1),(1:rows)') || ...
+        sum([trainingStats.EpisodeSteps]) ~= actualSteps
+    save(fullfile(checkpointDir,'interrupted_agent.mat'), ...
+        'agent','actualSteps','trainingStats','-v7.3');
+    error('Progress3:StepAccountingMismatch', ...
+        'MATLAB training statistics disagree with environment counts. Saved recovery evidence.');
+end
+if rows > 0 && episodeStatus(rows) == "running"
+    episodeStatus(rows) = "training_stopped";
+end
+assert(all(episodeStatus(1:rows) ~= "" & episodeStatus(1:rows) ~= "running"), ...
+    'An episode ended without a recorded termination.');
 episodes = table(reshape([trainingStats.EpisodeIndex],[],1), ...
     reshape([trainingStats.EpisodeReward],[],1), ...
     reshape([trainingStats.AverageReward],[],1), ...
@@ -142,6 +198,12 @@ episodes = table(reshape([trainingStats.EpisodeIndex],[],1), ...
     jointViolations(1:rows),invalidGeometry(1:rows), ...
     'VariableNames',{'Episode','EpisodeReward','AverageReward','EpisodeQ0', ...
     'EpisodeSteps','TotalAgentSteps','Status','Success','SelfCollision','ObstacleCollision','JointLimit','InvalidGeometry'});
+diagnostics = array2table(episodeDiagnostics(1:rows,:),'VariableNames', ...
+    {'RequestedAtLimitFraction','AppliedAtLimitFraction','RequestedOutOfBoundsFraction', ...
+    'RequestedActionRMSRad','FinalDistanceM','TerminalReward','EpisodeCollisionPenalty','ReplayLengthBeforeTerminalInsert'});
+episodes = [episodes diagnostics];
+episodes.Q0MinusDiscountedReturn = episodes.EpisodeQ0 - discountedReturns(1:rows);
+episodes.DiscountedReturn = discountedReturns(1:rows);
 episodes.RollingSuccessRate = movmean(double(episodes.Success),[19 0]);
 episodes.RollingCollisionRate = movmean(double(episodes.SelfCollision | episodes.ObstacleCollision),[19 0]);
 episodes.RollingConstraintRate = movmean(double(episodes.SelfCollision | episodes.ObstacleCollision | ...
@@ -150,38 +212,55 @@ stable = rows >= 20 && episodes.RollingSuccessRate(end) >= 0.90 && ...
     episodes.RollingConstraintRate(end) <= 0.05;
 
 agent.UseExplorationPolicy = false;
-save(fullfile(folder,'trained_agent.mat'),'agent','cfg','agentOptions','hardware','transfer','-v7.3');
+accounting = struct('Mode',mode,'ParentStage1Steps',parentSteps,'PriorStageSteps',priorStageSteps, ...
+    'SegmentSteps',actualSteps,'OfficialStageSteps',priorStageSteps + actualSteps*official);
+save(fullfile(folder,'trained_agent.mat'),'agent','cfg','agentOptions','hardware','transfer','accounting','-v7.3');
 save(fullfile(folder,'training_stats.mat'),'trainingStats','trainOptions','-v7.3');
 writetable(episodes,fullfile(folder,'episode_metrics.csv'));
 
 restored = load(fullfile(folder,'trained_agent.mat'),'agent');
 finalActor = getActor(agent);
 restoredActor = getActor(restored.agent);
-expected = to_cpu(getAction(finalActor,{referenceObservation}));
-actual = to_cpu(getAction(restoredActor,{referenceObservation}));
-reloadVerified = all(isfinite(actual)) && max(abs(expected-actual),[],'all') <= 1e-7;
+expected = ddpg_cpu_value(getAction(finalActor,{referenceObservation}));
+actual = ddpg_cpu_value(getAction(restoredActor,{referenceObservation}));
+expectedQ = ddpg_cpu_value(getValue(getCritic(agent),{referenceObservation},{expected}));
+actualQ = ddpg_cpu_value(getValue(getCritic(restored.agent),{referenceObservation},{expected}));
+reloadVerified = all(isfinite(actual)) && max(abs(expected-actual),[],'all') <= 1e-7 && ...
+    isfinite(actualQ) && abs(expectedQ-actualQ) <= 1e-6*max(1,abs(expectedQ)) && ...
+    restored.agent.ExperienceBuffer.Length == transfer.ReplayLengthAfterTraining;
+timings = struct('EnvironmentSeconds',environmentSeconds,'ObserverLoggingSeconds',loggingSeconds, ...
+    'RobotRenderingSeconds',renderingSeconds,'OtherTrainSeconds', ...
+    max(0,elapsedSeconds-environmentSeconds-loggingSeconds-renderingSeconds), ...
+    'MATLABProfilerEnabled',settings.Profile);
 report = struct('OutputDirectory',folder,'Mode',mode,'RequestedSteps',budget, ...
     'ActualSteps',actualSteps,'Overshoot',max(0,actualSteps-budget), ...
     'Seconds',elapsedSeconds,'StepsPerSecond',actualSteps/max(elapsedSeconds,eps), ...
     'ActorChanged',actorChanged,'CriticChanged',criticChanged, ...
     'ProposedStabilityCriterionMet',stable,'ReloadVerified',reloadVerified, ...
     'DiagnosticPassed',actualSteps == budget && actorChanged && criticChanged && reloadVerified, ...
-    'Hardware',hardware);
+    'Hardware',hardware,'Timing',timings,'Transfer',transfer,'Accounting',accounting);
 if stage == 2
-    report.Transfer = transfer;
     report.ParentStage1Steps = parentSteps;
-    report.CumulativeOfficialSteps = parentSteps + actualSteps*strcmp(mode,'official');
-    report.DiagnosticPassed = report.DiagnosticPassed && transfer.ReplayLengthAfterTraining > 0;
+    report.CumulativeOfficialSteps = parentSteps + accounting.OfficialStageSteps;
 end
 writelines(string(jsonencode(report,'PrettyPrint',true)),fullfile(folder,'training_summary.txt'));
-save_curves(folder,episodes);
-assert(reloadVerified,'The reloaded agent did not reproduce the deterministic action.');
+if settings.SaveCurves, save_curves(folder,episodes); end
+assert(reloadVerified,'Saved actor, critic or replay length failed the round-trip check.');
 if ~strcmp(mode,'official')
-    assert(report.DiagnosticPassed, ...
-        'Diagnostic did not complete its budget or did not update both networks. See training_summary.txt.');
+    if budget >= agentOptions.MiniBatchSize
+        assert(report.DiagnosticPassed, ...
+            'Diagnostic did not complete its budget or did not update both networks. See training_summary.txt.');
+    else
+        assert(actualSteps == budget,'Diagnostic ended before its requested step count.');
+    end
 end
 
+    function record_environment_time(seconds)
+        environmentSeconds = environmentSeconds + seconds;
+    end
+
     function observe(event,episode,logged,reward,totalSteps)
+        loggingTimer = tic;
         if strcmp(event,'step')
             actualSteps = totalSteps;
             episodeReturns(episode) = episodeReturns(episode)+reward;
@@ -190,9 +269,22 @@ end
             obstacleContacts(episode) = obstacleContacts(episode) || logged.History.ObstacleCollision(end);
             jointViolations(episode) = jointViolations(episode) || logged.History.JointLimitViolation(end);
             invalidGeometry(episode) = invalidGeometry(episode) || ~logged.History.GeometryValid(end);
+            if logged.Status ~= "running"
+                requested = logged.History.RequestedAction;
+                applied = logged.History.Action;
+                limit = cfg.maxIncrement;
+                episodeDiagnostics(episode,:) = [mean(abs(requested) >= 0.99*limit,'all'), ...
+                    mean(abs(applied) >= 0.99*limit,'all'),mean(abs(requested) > limit + 1e-8,'all'), ...
+                    sqrt(mean(requested.^2,'all')),logged.PreviousDistance,reward, ...
+                    sum(logged.History.CollisionPenalty),agent.ExperienceBuffer.Length];
+                discounts = agentOptions.DiscountFactor.^(0:logged.StepCount-1)';
+                discountedReturns(episode) = sum(discounts.*logged.History.Reward);
+            end
         end
+        loggingSeconds = loggingSeconds + toc(loggingTimer);
         if ~isempty(robotFigure) && isgraphics(robotFigure) && (strcmp(event,'reset') || ...
                 mod(totalSteps,settings.VisualizationFrequency)==0)
+            renderTimer = tic;
             show(robot,logged.Q,'Parent',robotAxes,'PreservePlot',false,'Frames','off');
             hold(robotAxes,'on');
             target = task_to_world_points(robot,logged.Target);
@@ -212,6 +304,7 @@ end
                 stage,episode,totalSteps,logged.PreviousDistance,episodeReturns(episode), ...
                 100*mean(episodeStatus(window)=="success"),100*mean(selfContacts(window) | obstacleContacts(window))));
             drawnow limitrate;
+            renderingSeconds = renderingSeconds + toc(renderTimer);
         end
     end
 end
@@ -224,11 +317,8 @@ function tf = parameters_changed(initial,approximator)
 tf = ~isequal(initial,ddpg_parameters(approximator));
 end
 
-function value = to_cpu(value)
-if iscell(value), value = value{1}; end
-if isa(value,'dlarray'), value = extractdata(value); end
-if isa(value,'gpuArray'), value = gather(value); end
-value = double(value);
+function tf = is_nonnegative_integer(value)
+tf = isnumeric(value) && isscalar(value) && isfinite(value) && value >= 0 && value == fix(value);
 end
 
 function save_curves(folder,episodes)

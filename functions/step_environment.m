@@ -5,6 +5,11 @@ if numel(requestedAction) ~= 7 || any(~isfinite(requestedAction))
     error('Progress2:InvalidAction', 'Action must contain seven finite joint increments.');
 end
 cfg = shared.Config; robot = shared.Robot; joints = shared.JointInfo;
+if isfield(shared,'TaskFrameTransform')
+    taskFrame = shared.TaskFrameTransform;
+else
+    taskFrame = task_frame_transform(robot);
+end
 action = min(max(requestedAction, -cfg.maxIncrement), cfg.maxIncrement);
 candidate = logged.Q;
 candidate(joints.ArmIndices) = candidate(joints.ArmIndices) + action;
@@ -19,10 +24,10 @@ if isempty(logged.Obstacle) && isfield(cfg,'obstacleEnabled') && ~cfg.obstacleEn
     environment = struct('Valid',true,'Collision',false,'SelfCollision',self.Collision, ...
         'ObstacleCollisionPairs',strings(0,1));
 else
-    environment = check_robot_obstacle_collision(robot, candidate, logged.Obstacle);
+    environment = check_robot_obstacle_collision(robot, candidate, logged.Obstacle, taskFrame);
 end
 T = getTransform(robot, candidate, cfg.eeName);
-ee = world_to_task_points(robot, T(1:3,4)');
+ee = world_to_task_points(robot, T(1:3,4)', taskFrame);
 distance = norm(ee - logged.Target);
 collisionDiagnostics=estimate_collision_severity(self,environment,cfg);
 geometryValid = self.Valid && environment.Valid && collisionDiagnostics.Valid;

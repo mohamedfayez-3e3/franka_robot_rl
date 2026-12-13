@@ -16,6 +16,8 @@ assert(cfg.obstacleEnabled && cfg.obstacleRadius == 0.05 && ...
 assert(isequal(cfg.reward,base.reward) && isequal(cfg.gripperPositions,base.gripperPositions));
 joints = robot_joint_info(robot);
 shared = struct('Robot',robot,'Config',cfg,'JointInfo',joints);
+cached = shared;
+cached.TaskFrameTransform = task_frame_transform(robot);
 
 rng(cfg.trainSeed,'twister');
 for k = 1:20
@@ -37,13 +39,16 @@ offset = norm(cfg.obstacleCenter-(start+projection*segment));
 assert(projection > 0 && projection < 1 && offset < cfg.obstacleRadius, ...
     'The sphere must intersect the direct Cartesian route to the fixed target.');
 
-[~,~,~,clipped] = step_environment(ones(1,7),logged,shared);
+[uncachedObs,uncachedReward,uncachedDone,clipped] = step_environment(ones(1,7),logged,shared);
+[cachedObs,cachedReward,cachedDone,cachedStep] = step_environment(ones(1,7),logged,cached);
+assert(isequaln(uncachedObs,cachedObs) && uncachedReward == cachedReward && ...
+    uncachedDone == cachedDone && isequaln(clipped.History,cachedStep.History));
 assert(all(clipped.History.Action(end,:) == 0.01));
 [routeActions,routeWaypoints,routeInfo] = find_collision_free_joint_route(robot, ...
     cfg.qReady,cfg.provisional.targetArmConfiguration,logged.Obstacle,cfg.provisional.routeSeed,2500);
 assert(routeInfo.Found && ~isempty(routeActions) && size(routeActions,1) <= cfg.maxSteps);
 for k = 1:size(routeActions,1)
-    [~,~,done,logged] = step_environment(routeActions(k,:),logged,shared);
+    [~,~,done,logged] = step_environment(routeActions(k,:),logged,cached);
     assert(logged.History.GeometryValid(end) && ~logged.History.SelfCollision(end) && ...
         ~logged.History.ObstacleCollision(end) && ~logged.History.JointLimitViolation(end));
     assert(isequal(logged.Q(joints.FingerIndices),base.gripperPositions));
@@ -65,7 +70,18 @@ assert(obstacleTest.IsDone && obstacleTest.ObstacleCollision);
 assert(selfTest.IsDone && selfTest.Status == "severe_collision");
 assert(limitTest.IsDone && limitTest.Status == "joint_limit");
 
-env = create_environment(robot,cfg);
+env = create_environment(robot,cfg,[],2);
+reset(env);
+[~,~,doneBeforeBudget] = step(env,zeros(7,1));
+[~,~,doneAtBudget] = step(env,zeros(7,1));
+assert(~doneBeforeBudget && doneAtBudget,'The second transition should exhaust the step budget.');
+try
+    step(env,zeros(7,1));
+    error('Progress3:ExpectedStepBudgetError','The environment accepted a third transition.');
+catch cause
+    assert(strcmp(cause.identifier,'Progress3:StepBudgetExceeded') || ...
+        contains(cause.message,'The environment step budget is exhausted.'),cause.message);
+end
 obsInfo = getObservationInfo(env);
 actInfo = getActionInfo(env);
 assert(isequal(obsInfo.Dimension,[17 1]) && isequal(actInfo.Dimension,[7 1]));
@@ -74,10 +90,9 @@ hardware = stage1_device('gpu',gpuIndex,false);
 [agent,transfer] = load_stage2_agent(checkpoint,hardware.Resolved);
 actor = getActor(agent);
 critic = getCritic(agent);
-hardware.ActorUseDevice = char(actor.UseDevice);
-hardware.CriticUseDevice = char(critic.UseDevice);
-action = numeric_value(getAction(actor,{obs}));
-qValue = numeric_value(getValue(critic,{obs},{action}));
+hardware = verify_ddpg_device(agent,obs,hardware);
+action = ddpg_cpu_value(getAction(actor,{obs}));
+qValue = ddpg_cpu_value(getValue(critic,{obs},{action}));
 assert(isequal(size(action),[7 1]) && all(isfinite(action)) && ...
     all(abs(action) <= 0.01+1e-9) && isscalar(qValue) && isfinite(qValue));
 assert(agent.ExperienceBuffer.Length == 0 && transfer.ActorWeightsPreserved && ...
@@ -87,11 +102,4 @@ report = struct('Passed',true,'ResetCount',20,'RouteSteps',logged.StepCount, ...
     'Hardware',hardware,'Transfer',transfer);
 save(fullfile(folder,'validation_report.mat'),'report','cfg','routeInfo', ...
     'routeWaypoints','routeActions','logged');
-end
-
-function value = numeric_value(value)
-if iscell(value), value = value{1}; end
-if isa(value,'dlarray'), value = extractdata(value); end
-if isa(value,'gpuArray'), value = gather(value); end
-value = double(value);
 end
