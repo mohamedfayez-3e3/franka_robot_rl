@@ -31,7 +31,7 @@ The approved URDF now roots the tree at `world` and attaches `link0` with the fi
 The 17-value observation, seven arm-joint increment action, `link7` end-effector and fixed closed gripper remain as described above. Existing collision checks and environment code are preserved by the viewer/training observer.
 ## Provisional values that still need official approval
 
-These engineering fixtures are isolated in `environment/provisional_test_config.m`; they do not overwrite `task_config.m` and are explicitly labelled not instructor-approved:
+The complete engineering configuration is built by `environment/working_task_config.m`. See the Task 01 audit for parameter provenance and reproducible validation commands. `provisional_test_config.m` remains the compatibility entry point for older scripts. These settings are pending team and instructor approval. [Task 01 audit](docs/task01_configuration_audit.md)
 
 - `qReady = [1.15730302, 2.32168201, -0.18525602, -0.28530680, 1.61501767, 0.19445194, 0.69220000]` rad; reset range is `qReady +/- 0.01 rad`, clipped to the URDF limits.
 - Candidate target arm configuration: `[1.93181576, 1.87588983, -0.09473852, -1.03460058, 1.74220120, 0.82444732, 0.69220000]` rad; its actual `link7` FK target is task `[0.3100, -0.2800, 0.5800]` m and world `[0.3100, 0.5800, -0.0200]` m.
@@ -65,7 +65,7 @@ The current evidence is `results/positioning_validation_20261203_204752/`. Coord
 
 ## DDPG training and playback
 
-`training/ddpg_config.m` is the run configuration. `TrainingSteps` defaults to `300000` as recorded in the project configuration; confirm the final team calibration before a full run. It also controls visualization frequency, logging cadence, checkpoints, validation-set size, and DDPG options. `run_ddpg` uses the current project's `provisional_test_config.m` by default because Team 10's ready pose, obstacle, reward and sampling values are not confirmed. These remain explicitly marked provisional; no official environment or URDF values are changed.
+`training/ddpg_config.m` is the run configuration. `TrainingSteps` defaults to `300000` as recorded in the project configuration; confirm the final team calibration before a full run. It also controls visualization frequency, logging cadence, checkpoints, validation-set size, and DDPG options. `run_ddpg` uses the project's `working_task_config.m` by default because Team 10's ready pose, obstacle, reward and sampling values are not confirmed. These remain explicitly marked provisional; no official environment or URDF values are changed.
 
 For the standalone viewer or playback in a fresh MATLAB R2023a session, set the project folder and add its runtime folders:
 

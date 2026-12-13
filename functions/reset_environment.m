@@ -26,7 +26,7 @@ for attempt = 1:cfg.reachabilityMaxAttempts
             'Reset robot/world check failed: %s', world.Error);
     end
     lastWorldCollision = world.Collision;
-    if world.Collision, continue; end
+    if world.SelfCollision || world.Collision, continue; end
     accepted = true;
     break;
 end

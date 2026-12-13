@@ -15,7 +15,7 @@ elseif jointViolation
     jointLimitPenalty=cfg.reward.jointLimitPenalty;
     reward=reward-jointLimitPenalty;
     status = "joint_limit";
-elseif collision && severityEstimateM >= cfg.collisionTerminationSeverity
+elseif collision
     status = "severe_collision";
 elseif ~collision && distance <= cfg.posTol
     successBonus=cfg.reward.successBonus;

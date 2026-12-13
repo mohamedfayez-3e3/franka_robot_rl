@@ -111,6 +111,8 @@ copyfile(urdfSource,fullfile(robotDestination,'URDF'));
 copy_if_present(fullfile(projectRoot,'README.md'),fullfile(packageDir,'project_README.md'));
 copy_if_present(fullfile(projectRoot,'environment','task_config.m'), ...
     fullfile(packageDir,'configuration','task_config.m'));
+copy_if_present(fullfile(projectRoot,'environment','working_task_config.m'), ...
+    fullfile(packageDir,'configuration','working_task_config.m'));
 copy_if_present(fullfile(projectRoot,'environment','provisional_test_config.m'), ...
     fullfile(packageDir,'configuration','provisional_test_config.m'));
 copy_if_present(fullfile(projectRoot,'docs','progress2_configuration_values.md'), ...
@@ -181,7 +183,7 @@ for k=1:height(checks)
 end
 fprintf(fid,'\n**Overall validation:** %d — all required checks passed.  \n', ...
     validation.AllRequiredChecksPassed);
-fprintf(fid,'**Training started:** %d (expected 0 for Progress 2).\n\n', ...
+fprintf(fid,'**No training started:** %d (expected 1 for Progress 2).\n\n', ...
     isfield(validation,'NoTrainingStarted') && validation.NoTrainingStarted);
 
 fprintf(fid,'## 2. Hand-constructed action sequences\n\n');
@@ -207,7 +209,7 @@ fprintf(fid,'\n**Reported return:** %.4f ± %.4f (mean ± sample standard deviat
     random.MeanReturn,random.ReturnStandardDeviation);
 
 fprintf(fid,'## 4. Configuration provenance and limitations\n\n');
-fprintf(fid,'The run used the custom URDF and the working configuration in `configuration/provisional_test_config.m`. The numerical values for the ready pose/start range, target sampling region, obstacle geometry, and reward coefficients are engineering working assumptions derived and validated against the imported custom robot; they have **not** been confirmed as official Team 10 values by the instructor. Fixed starter settings and their sources are documented in `configuration/progress2_configuration_values.md`. The baseline is therefore a reproducible provisional baseline, not a final instructor-approved benchmark.\n\n');
+fprintf(fid,'The run used the custom URDF and the working configuration in `configuration/working_task_config.m`. The numerical values for the ready pose/start range, target sampling region, obstacle geometry, and reward coefficients are engineering working assumptions derived and validated against the imported custom robot; they have **not** been confirmed as official Team 10 values by the instructor. Fixed starter settings and their sources are documented in `configuration/progress2_configuration_values.md`. The baseline is therefore a reproducible provisional baseline, not a final instructor-approved benchmark.\n\n');
 fprintf(fid,'The random policy achieved 0%% success in this 30-case run. This is the required untrained baseline, not a claim of learned performance. Training was not part of Progress 2 and was not started.\n\n');
 
 fprintf(fid,'## 5. Evidence contents\n\n');

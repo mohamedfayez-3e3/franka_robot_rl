@@ -50,16 +50,19 @@ write_header(episodeLogPath,['Episode,TotalReward,EpisodeLength,FinalDistance,Su
 
 % The final held-out evaluation seed/cases are not loaded by this function.
 if config.UseProvisionalEnvironment
-    validationCfg=envCfg;
-    validationCfg.evalSeed=config.ValidationSeed;
-    validationCfg.provisional.evaluationCaseCount=config.ValidationCaseCount;
-    [validationCases,~,validationGeneration]= ...
-        generate_provisional_evaluation_cases(robot,validationCfg);
+    if config.ValidationSeed == envCfg.evalSeed
+        error('Progress2:FinalEvaluationSeedReserved','Use a separate seed for tuning cases.');
+    end
+    [validationCases,~,validationGeneration]=generate_provisional_evaluation_cases( ...
+        robot,envCfg,config.ValidationSeed,config.ValidationCaseCount);
     validationGeneration.SetRole='separate provisional validation only';
     validationGeneration.ValidationSeed=config.ValidationSeed;
     validationGeneration.FinalEvalSeedReserved=config.FinalEvalSeed;
 else
     validationCases=config.ValidationCaseSet;
+    if isfield(validationCases,'Seed') && any([validationCases.Seed] == envCfg.evalSeed)
+        error('Progress2:HeldOutValidationCases','Final evaluation cases cannot be used for tuning.');
+    end
     validationGeneration=struct('SetRole','team-provided validation set', ...
         'ValidationSeed',config.ValidationSeed,'FinalEvalSeedReserved',config.FinalEvalSeed);
 end
