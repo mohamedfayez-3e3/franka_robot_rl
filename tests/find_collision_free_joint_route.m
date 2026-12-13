@@ -1,9 +1,14 @@
-function [actions, waypoints, info] = find_collision_free_joint_route(robot, startArm, goalArm, obstacle, seed, maxIterations)
+function [actions, waypoints, info] = find_collision_free_joint_route( ...
+    robot, startArm, goalArm, obstacle, seed, maxIterations, maxJointIncrement)
 %FIND_COLLISION_FREE_JOINT_ROUTE Test-only deterministic route search.
 % This helper is used outside the RL environment to verify that a fixed obstacle
 % admits a route. It is never called by create_environment, reset, or step.
 if nargin < 5, seed = 19073; end
 if nargin < 6, maxIterations = 2500; end
+if nargin < 7, maxJointIncrement = 0.01; end
+validateattributes(maxJointIncrement,{'double'},{'scalar','real','finite','positive'});
+edgeResolution = 0.04;
+if maxJointIncrement > 0.01, edgeResolution = 0.005; end
 joints = robot_joint_info(robot);
 startArm = double(startArm(:)');
 goalArm = double(goalArm(:)');
@@ -72,7 +77,7 @@ end
 actions = zeros(0,7);
 for k = 1:size(waypoints,1)-1
     delta = waypoints(k+1,:) - waypoints(k,:);
-    n = max(1,ceil(max(abs(delta))/0.01));
+    n = max(1,ceil(max(abs(delta))/maxJointIncrement));
     actions = [actions; repmat(delta/n,n,1)]; %#ok<AGROW>
 end
 info = struct('Found',true,'Iterations',iterations, ...
@@ -90,7 +95,7 @@ end
         yes = self.Valid && ~self.Collision && world.Valid && ~world.Collision;
     end
     function yes = edge_is_free(a,b)
-        n = max(1,ceil(max(abs(b-a))/0.04));
+        n = max(1,ceil(max(abs(b-a))/edgeResolution));
         yes = true;
         for z = 1:n
             if ~is_free(a+(b-a)*(z/n)), yes=false; return; end

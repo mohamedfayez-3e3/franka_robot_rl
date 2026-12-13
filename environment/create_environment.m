@@ -14,9 +14,7 @@ cfg = prepare_task_config(robot, cfg);
 joints = robot_joint_info(robot);
 obsInfo = rlNumericSpec([17 1], 'LowerLimit', -inf(17,1), 'UpperLimit', inf(17,1));
 obsInfo.Name = 'Arm state, link0-frame end-effector/obstacle/target, radius';
-actInfo = rlNumericSpec([7 1], 'LowerLimit', -cfg.maxIncrement*ones(7,1), ...
-    'UpperLimit', cfg.maxIncrement*ones(7,1));
-actInfo.Name = 'Seven arm joint increments';
+actInfo = joint_increment_action_spec(cfg.maxIncrement);
 % link0 is fixed relative to the base of this robot.
 shared = struct('Robot', robot, 'Config', cfg, 'JointInfo', joints, ...
     'TaskFrameTransform',task_frame_transform(robot));

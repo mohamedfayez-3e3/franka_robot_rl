@@ -5,6 +5,7 @@ p = inputParser;
 addParameter(p,'Environment','original');
 addParameter(p,'CriticInitialization','preserve');
 addParameter(p,'LearningRate','original');
+addParameter(p,'MaxJointIncrement',0.01);
 addParameter(p,'Steps',5000);
 addParameter(p,'Seed',44);
 addParameter(p,'GPUIndex',1);
@@ -14,6 +15,14 @@ settings = p.Results;
 settings.Environment = validatestring(settings.Environment,{'original','long-distance'});
 settings.CriticInitialization = validatestring(settings.CriticInitialization,{'preserve','fresh'});
 settings.LearningRate = validatestring(settings.LearningRate,{'original','actor-lower','critic-lower'});
+validateattributes(settings.MaxJointIncrement,{'double'},{'scalar','real','finite'});
+assert(ismember(settings.MaxJointIncrement,[0.01 0.02]),'Progress3:MaxJointIncrement', ...
+    'MaxJointIncrement must be 0.01 or 0.02 rad.');
+if settings.MaxJointIncrement == 0.02
+    assert(strcmp(settings.Environment,'original') && strcmp(settings.CriticInitialization,'fresh') && ...
+        strcmp(settings.LearningRate,'original'),'Progress3:ActionIncrementComparison', ...
+        'The 0.02 rad recovery uses the original obstacle and learning rates with a fresh critic.');
+end
 validateattributes(settings.Steps,{'numeric'},{'scalar','real','integer','>=',1,'<=',5000});
 validateattributes(settings.Seed,{'numeric'},{'scalar','real','integer','>=',0,'<=',2^32-1});
 report = run_ddpg_stage2(checkpoint,'Mode','recovery','Recovery',settings, ...

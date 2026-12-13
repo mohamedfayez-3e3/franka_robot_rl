@@ -22,14 +22,19 @@ addpath(fullfile(root,'code'),fullfile(root,'environment'), ...
     fullfile(root,'functions'),fullfile(root,'training'));
 oldRng = rng;
 cleanup = onCleanup(@() rng(oldRng)); %#ok<NASGU>
-saved = load(checkpoint,'agent');
+saved = load(checkpoint,'-regexp','^(agent|cfg)$');
 assert(isfield(saved,'agent') && isa(saved.agent,'rl.agent.rlDDPGAgent'), ...
     'Checkpoint must contain a curriculum DDPG agent.');
 agent = saved.agent;
 actor = getActor(agent);
 hardware = stage1_device(actor.UseDevice,gpuIndex,false);
 robot = load_progress2_robot();
-cfg = stage2_config(robot);
+maxJointIncrement = [];
+if isfield(saved,'cfg') && isfield(saved.cfg,'maxIncrement')
+    maxJointIncrement = saved.cfg.maxIncrement;
+end
+cfg = stage2_config(robot,[],'original',maxJointIncrement);
+report.MaxJointIncrement = cfg.maxIncrement;
 rng(cfg.trainSeed,'twister');
 shared = struct('Robot',robot,'Config',cfg,'JointInfo',robot_joint_info(robot), ...
     'TaskFrameTransform',task_frame_transform(robot));
