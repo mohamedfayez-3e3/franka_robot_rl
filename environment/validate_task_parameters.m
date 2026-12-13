@@ -17,7 +17,11 @@ if stage1
     end
 elseif stage2
     fixed{4,2} = 0.05;
-    fixed{5,2} = 60000;
+    % Stage 2 permits an experimental total allocation. All physical
+    % parameters and the original Stage 1 and full-task budgets stay fixed.
+    fixed(5,:) = [];
+    validateattributes(cfg.budgetSteps,{'numeric'}, ...
+        {'scalar','real','finite','integer','positive','<=',flintmax},mfilename,'budgetSteps');
     trainSeed = 44;
     if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,true) || ...
             ~isfield(cfg,'obstacleRadius') || ~isequal(cfg.obstacleRadius,0.05)

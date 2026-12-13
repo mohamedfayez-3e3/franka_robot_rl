@@ -1,9 +1,10 @@
-function cfg = stage2_config(robot)
+function cfg = stage2_config(robot,stageBudgetSteps)
 %STAGE2_CONFIG Fixed-target reaching with the original task obstacle.
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
+if nargin < 2 || isempty(stageBudgetSteps), stageBudgetSteps = 60000; end
 cfg = working_task_config(robot);
 cfg.curriculumStage = 2;
-cfg.budgetSteps = 60000;
+cfg.budgetSteps = stageBudgetSteps;
 cfg.trainSeed = 44;
 cfg.posTol = 0.05;
 cfg.obstacleEnabled = true;
@@ -35,4 +36,5 @@ assert(norm(points(2,:)-cfg.obstacleCenter) > cfg.obstacleRadius, ...
     'The Stage 2 target is inside the obstacle.');
 cfg.reachableTargetSamples = points(2,:);
 cfg = prepare_task_config(robot,cfg);
+cfg.budgetSteps = double(cfg.budgetSteps);
 end

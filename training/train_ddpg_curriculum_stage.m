@@ -17,14 +17,18 @@ addParameter(p,'BenchmarkSteps',512,@(x)is_positive_integer(x) && x >= 256 && x 
 addParameter(p,'Profile',false,@(x)islogical(x) && isscalar(x));
 addParameter(p,'SaveCurves',[],@(x)isempty(x) || (islogical(x) && isscalar(x)));
 addParameter(p,'ResumeStage2',false,@(x)islogical(x) && isscalar(x));
+addParameter(p,'StageBudgetSteps',[],@(x)isequal(x,[]) || (is_positive_integer(x) && isreal(x)));
+addParameter(p,'EarlierFailedAttemptSteps',[],@(x)isequal(x,[]) || (is_nonnegative_integer(x) && isreal(x)));
 addParameter(p,'Stage1Steps',[],@(x)isempty(x) || is_positive_integer(x));
 parse(p,varargin{:});
 settings = p.Results;
 mode = validatestring(settings.Mode,{'smoke','benchmark','official'});
 benchmark = strcmp(mode,'benchmark');
 official = strcmp(mode,'official');
-if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark; end
+if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2; end
 settings.Mode = mode;
+assert(stage == 2 || (isempty(settings.StageBudgetSteps) && isempty(settings.EarlierFailedAttemptSteps)), ...
+    'StageBudgetSteps and EarlierFailedAttemptSteps apply only to Stage 2.');
 assert(~settings.ResumeStage2 || (stage == 2 && ~isempty(checkpoint)), ...
     'ResumeStage2 requires a final Stage 2 checkpoint.');
 fresh = stage == 1 || (stage == 2 && benchmark && isempty(checkpoint));
@@ -38,11 +42,19 @@ priorStageSteps = 0;
 if stage == 1
     cfg = stage1_config(robot);
 else
-    cfg = stage2_config(robot);
+    if settings.ResumeStage2 && isempty(settings.StageBudgetSteps)
+        previous = load(checkpoint,'cfg');
+        settings.StageBudgetSteps = previous.cfg.budgetSteps;
+    end
+    cfg = stage2_config(robot,settings.StageBudgetSteps);
+    settings.StageBudgetSteps = cfg.budgetSteps;
     if settings.ResumeStage2
         [agent,transfer,parentSteps,priorStageSteps] = resume_stage2_agent(checkpoint,hardware.Resolved,cfg);
         assert(isempty(settings.Stage1Steps) || settings.Stage1Steps == parentSteps, ...
             'Stage1Steps disagrees with the saved curriculum accounting.');
+        if isempty(settings.EarlierFailedAttemptSteps)
+            settings.EarlierFailedAttemptSteps = transfer.EarlierFailedAttemptSteps;
+        end
     elseif ~fresh
         if isempty(settings.Stage1Steps) || settings.Stage1Steps > 40000
             error('Progress3:Stage1StepsRequired','Supply the actual official Stage 1 steps (1–40000).');
@@ -131,7 +143,8 @@ shared = struct('Robot',robot,'Config',cfg,'JointInfo',robot_joint_info(robot));
 referenceObservation = reset_environment(shared);
 hardware = verify_ddpg_device(agent,referenceObservation,hardware);
 writelines(string(jsonencode(hardware,'PrettyPrint',true)),fullfile(folder,'hardware_info.txt'));
-save(fullfile(folder,'stage_config.mat'),'cfg','settings','hardware','budget','networkSpec','agentOptions','transfer','parentSteps');
+save(fullfile(folder,'stage_config.mat'),'cfg','settings','hardware','budget','networkSpec', ...
+    'agentOptions','transfer','parentSteps','priorStageSteps','remaining');
 
 plotMode = 'none';
 if settings.ShowTrainingProgress, plotMode = 'training-progress'; end
@@ -214,6 +227,14 @@ stable = rows >= 20 && episodes.RollingSuccessRate(end) >= 0.90 && ...
 agent.UseExplorationPolicy = false;
 accounting = struct('Mode',mode,'ParentStage1Steps',parentSteps,'PriorStageSteps',priorStageSteps, ...
     'SegmentSteps',actualSteps,'OfficialStageSteps',priorStageSteps + actualSteps*official);
+if stage == 2
+    accounting.StageBudgetSteps = cfg.budgetSteps;
+    accounting.RemainingStepsAtStart = remaining;
+    accounting.RemainingStepsAfterTraining = cfg.budgetSteps - accounting.OfficialStageSteps;
+    accounting.CumulativeCurriculumSteps = parentSteps + accounting.OfficialStageSteps;
+    accounting.EarlierFailedAttempt = struct('Steps',settings.EarlierFailedAttemptSteps, ...
+        'CountKnown',~isempty(settings.EarlierFailedAttemptSteps),'IncludedInOfficialTotals',false);
+end
 save(fullfile(folder,'trained_agent.mat'),'agent','cfg','agentOptions','hardware','transfer','accounting','-v7.3');
 save(fullfile(folder,'training_stats.mat'),'trainingStats','trainOptions','-v7.3');
 writetable(episodes,fullfile(folder,'episode_metrics.csv'));
@@ -241,7 +262,11 @@ report = struct('OutputDirectory',folder,'Mode',mode,'RequestedSteps',budget, ..
     'Hardware',hardware,'Timing',timings,'Transfer',transfer,'Accounting',accounting);
 if stage == 2
     report.ParentStage1Steps = parentSteps;
-    report.CumulativeOfficialSteps = parentSteps + accounting.OfficialStageSteps;
+    report.StageBudgetSteps = cfg.budgetSteps;
+    report.PriorStage2Steps = priorStageSteps;
+    report.AdditionalStage2Steps = actualSteps * official;
+    report.CumulativeStage2Steps = accounting.OfficialStageSteps;
+    report.CumulativeOfficialSteps = accounting.CumulativeCurriculumSteps;
 end
 writelines(string(jsonencode(report,'PrettyPrint',true)),fullfile(folder,'training_summary.txt'));
 if settings.SaveCurves, save_curves(folder,episodes); end
@@ -262,6 +287,10 @@ end
     function observe(event,episode,logged,reward,totalSteps)
         loggingTimer = tic;
         if strcmp(event,'step')
+            if settings.ResumeStage2 && totalSteps == 1
+                assert(agent.ExperienceBuffer.Length == transfer.ReplayLengthBeforeTraining, ...
+                    'Training reset the Stage 2 replay buffer before the first transition.');
+            end
             actualSteps = totalSteps;
             episodeReturns(episode) = episodeReturns(episode)+reward;
             episodeStatus(episode) = logged.Status;
