@@ -37,7 +37,7 @@ assert(cpu.DiagnosticPassed && gpu.DiagnosticPassed);
 disp(table(cpu.Seconds,gpu.Seconds,cpu.StepsPerSecond,gpu.StepsPerSecond));
 ```
 
-Timing measures the MATLAB training call, including CPU-based environment work and checkpoint saving. It excludes device setup, agent creation, the final checkpoint reload and chart export. Compare the recorded device and elapsed time, since this small network may yield limited GPU speedup. The diagnostic agents start fresh and stay under their own timestamped results folders.
+Timing measures the MATLAB training call, including CPU-based environment work. Periodic saves are off by default. It excludes device setup, agent creation, the final checkpoint reload and chart export. Compare the recorded device and elapsed time, since this small network may yield limited GPU speedup. The diagnostic agents start fresh and stay under their own timestamped results folders.
 
 After successful local validation, smoke testing and project manager review, choose one of these official commands:
 
@@ -59,6 +59,6 @@ Results appear under `results/progress3/ddpg/stage_01/<mode>_<device>_<timestamp
 - `stage_config.mat`, `hardware_info.txt` and `training_summary.txt` record the setup, actual devices, CUDA name/capability/memory, elapsed time, observed steps and review criterion.
 - `episode_metrics.csv` and `training_stats.mat` contain episode returns, average reward, Q0, lengths, statuses, constraint flags and MATLAB statistics.
 - `reward_curve.png`, `success_rate.png` and `collision_rate.png` capture the run.
-- `checkpoints/` receives MATLAB episode checkpoints and an interrupted-agent snapshot if the training call raises an error. `trained_agent.mat` contains the saved final agent. The runner reloads it and compares deterministic actions on a fixed observation.
+- `checkpoints/` receives MATLAB episode checkpoints when enabled with `CheckpointEveryEpisodes` and an interrupted-agent snapshot if training raises an error. `trained_agent.mat` contains the saved final agent. The runner reloads it and compares deterministic actions on a fixed observation.
 
 Where exposed by R2023a, the runner enables `SaveExperienceBufferWithAgent` and starts the fresh run with `ResetExperienceBufferBeforeTraining` enabled. The agent save uses MATLAB's serialization of learned networks and training state. The round trip checks policy output. Exact optimizer or replay restoration requires separate release-specific verification. For a later stage with different transition dynamics or success criteria, the proposed starting point is to load the prior policy and clear its replay buffer so old transitions do not train the critic on obsolete dynamics or terminal labels.

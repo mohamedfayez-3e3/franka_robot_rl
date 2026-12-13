@@ -1,4 +1,4 @@
-function result = check_robot_obstacle_collision(robot, q, obstacle)
+function result = check_robot_obstacle_collision(robot, q, obstacle, TWorldLink0)
 %CHECK_ROBOT_OBSTACLE_COLLISION Check body/obstacle pairs in the task frame.
 % R2023a returns [selfCollision, obstacleCollision] and an N-by-(N+1)
 % separation array for one external sphere. NaN entries identify contacts;
@@ -8,8 +8,9 @@ n = numel(bodyNames);
 try
     % Configured obstacles use the Progress 2 link0 task frame. RigidBodyTree
     % uses world as its base after world_to_link0 was added to the URDF.
+    if nargin < 4, TWorldLink0 = task_frame_transform(robot); end
     worldObstacle = collisionSphere(obstacle.Radius);
-    worldObstacle.Pose = task_frame_transform(robot) * obstacle.Pose;
+    worldObstacle.Pose = TWorldLink0 * obstacle.Pose;
     worldObjects = {worldObstacle};
     [isColliding, separation, witness] = checkCollision(robot, q, worldObjects, ...
         'Exhaustive', 'on', 'SkippedSelfCollisions', 'parent');

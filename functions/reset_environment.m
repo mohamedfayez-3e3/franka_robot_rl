@@ -1,6 +1,11 @@
 function [observation, logged] = reset_environment(shared)
 %RESET_ENVIRONMENT Sample a valid arm start and one target for the episode.
 robot = shared.Robot; cfg = shared.Config; joints = shared.JointInfo;
+if isfield(shared,'TaskFrameTransform')
+    taskFrame = shared.TaskFrameTransform;
+else
+    taskFrame = task_frame_transform(robot);
+end
 obstacleEnabled = ~isfield(cfg,'obstacleEnabled') || cfg.obstacleEnabled;
 obstacle = [];
 if obstacleEnabled
@@ -25,7 +30,7 @@ for attempt = 1:cfg.reachabilityMaxAttempts
     if self.Collision, continue; end
 
     if obstacleEnabled
-        world = check_robot_obstacle_collision(robot, q, obstacle);
+        world = check_robot_obstacle_collision(robot, q, obstacle, taskFrame);
         if ~world.Valid
             error('Progress2:ObstacleCollisionCheckFailed', ...
                 'Reset robot/world check failed: %s', world.Error);
@@ -54,7 +59,7 @@ if isempty(eligible)
 end
 target = targets(eligible(randi(numel(eligible))),:);
 T = getTransform(robot, q, cfg.eeName);
-ee = world_to_task_points(robot, T(1:3,4)');
+ee = world_to_task_points(robot, T(1:3,4)', taskFrame);
 distance = norm(ee - target);
 logged = struct('Robot', robot, 'Config', cfg, 'JointInfo', joints, ...
     'Q', q, 'InitialQ', q, 'Target', target, ...

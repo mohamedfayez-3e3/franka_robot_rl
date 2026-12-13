@@ -6,7 +6,7 @@ checkpoint = char(checkpoint);
 if ~isfile(checkpoint)
     error('Progress3:Stage1CheckpointMissing','Stage 1 checkpoint not found: %s',checkpoint);
 end
-saved = load(checkpoint,'agent','cfg');
+saved = load(checkpoint,'-regexp','^(agent|cfg|accounting)$');
 if ~isfield(saved,'agent') || ~isa(saved.agent,'rl.agent.rlDDPGAgent') || ...
         ~isfield(saved,'cfg') || ~isfield(saved.cfg,'curriculumStage') || ...
         saved.cfg.curriculumStage ~= 1
@@ -32,6 +32,7 @@ if ~opts.ResetExperienceBufferBeforeTraining || ~opts.SaveExperienceBufferWithAg
 end
 buffer = agent.ExperienceBuffer;
 transfer.ParentCheckpoint = checkpoint;
+transfer.ParentOfficialSteps = parent_official_steps(saved,checkpoint);
 transfer.ReplayLengthLoaded = buffer.Length;
 reset(buffer);
 transfer.ReplayLengthBeforeTraining = agent.ExperienceBuffer.Length;
@@ -41,11 +42,26 @@ transfer.CriticWeightsPreserved = isequal(criticBefore,ddpg_parameters(getCritic
 assert(transfer.ActorWeightsPreserved && transfer.CriticWeightsPreserved, ...
     'Stage 2 preparation changed the learned actor or critic parameters.');
 agent.UseExplorationPolicy = true;
-noise = opts.NoiseOptions;
-transfer.Exploration = struct('Enabled',agent.UseExplorationPolicy,'Model',class(noise), ...
-    'InitialAction',noise.InitialAction,'Mean',noise.Mean, ...
-    'MeanAttractionConstant',noise.MeanAttractionConstant, ...
-    'StandardDeviation',noise.StandardDeviation, ...
-    'StandardDeviationMin',noise.StandardDeviationMin, ...
-    'StandardDeviationDecayRate',noise.StandardDeviationDecayRate);
+transfer.Exploration = ddpg_exploration_settings(agent);
+end
+
+function count = parent_official_steps(saved,checkpoint)
+count = [];
+if isfield(saved,'accounting')
+    accounting = saved.accounting;
+    assert(strcmp(accounting.Mode,'official') && accounting.PriorStageSteps == 0 && ...
+        accounting.OfficialStageSteps == accounting.SegmentSteps, ...
+        'Expected an official Stage 1 checkpoint.');
+    count = accounting.OfficialStageSteps;
+else
+    folder = fileparts(checkpoint);
+    configFile = fullfile(folder,'stage_config.mat');
+    statsFile = fullfile(folder,'training_stats.mat');
+    if isfile(configFile) && isfile(statsFile)
+        metadata = load(configFile,'settings');
+        assert(strcmpi(metadata.settings.Mode,'official'),'Expected an official Stage 1 checkpoint.');
+        stats = load(statsFile,'trainingStats');
+        count = max([0; reshape([stats.trainingStats.TotalAgentSteps],[],1)]);
+    end
+end
 end
