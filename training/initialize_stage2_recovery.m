@@ -1,5 +1,11 @@
 function [agent,transfer] = initialize_stage2_recovery(checkpoint,cfg,settings)
 %INITIALIZE_STAGE2_RECOVERY Rebuild the agent with fresh optimizers and replay.
+if ~isfield(settings,'ActorInitialization'), settings.ActorInitialization = 'preserve'; end
+settings.ActorInitialization = validatestring(settings.ActorInitialization,{'preserve','fresh'});
+freshActor = strcmp(settings.ActorInitialization,'fresh');
+assert(~freshActor || (cfg.maxIncrement == 0.01 && strcmp(settings.Environment,'original') && ...
+    strcmp(settings.CriticInitialization,'fresh') && strcmp(settings.LearningRate,'original')), ...
+    'Progress3:FreshActorComparison','Fresh actor recovery requires the original task and a fresh critic.');
 metadata = load(checkpoint,'-regexp','^(cfg|accounting)$');
 assert(isfield(metadata,'cfg') && isfield(metadata.cfg,'curriculumStage'), ...
     'Expected a final Stage 1 or long-distance recovery checkpoint.');
@@ -32,6 +38,13 @@ actInfo = getActionInfo(source);
 transfer.SourceMaxJointIncrement = metadata.cfg.maxIncrement;
 transfer.MaxJointIncrement = cfg.maxIncrement;
 transfer.ActorOutputScaleChanged = cfg.maxIncrement ~= metadata.cfg.maxIncrement;
+transfer.ActorInitialization = settings.ActorInitialization;
+transfer.CriticInitialization = settings.CriticInitialization;
+if freshActor
+    assert(metadata.cfg.curriculumStage == 1,'Progress3:FreshActorCheckpoint', ...
+        'The actor comparison requires an independent Stage 1 checkpoint.');
+    actor = initialize_fresh_actor(obsInfo,actInfo,cfg.maxIncrement);
+end
 if transfer.ActorOutputScaleChanged
     assert(metadata.cfg.curriculumStage == 1 && strcmp(settings.CriticInitialization,'fresh') && ...
         strcmp(settings.LearningRate,'original'),'Progress3:ActionIncrementTransfer', ...
@@ -66,7 +79,7 @@ agent = rlDDPGAgent(actor,critic,opts);
 agent.UseExplorationPolicy = source.UseExplorationPolicy;
 transfer.ActorWeightsPreserved = isequal(actorWeights,ddpg_parameters(getActor(agent)));
 transfer.CriticWeightsPreserved = isequal(criticWeights,ddpg_parameters(getCritic(agent)));
-assert(transfer.ActorWeightsPreserved && ...
+assert(transfer.ActorWeightsPreserved == ~freshActor && ...
     transfer.CriticWeightsPreserved == strcmp(settings.CriticInitialization,'preserve') && ...
     agent.ExperienceBuffer.Length == 0 && ...
     isequaln(sourceExploration,ddpg_exploration_settings(agent)), ...
@@ -76,6 +89,15 @@ transfer.OptimizerState = 'new in both arms';
 transfer.ReplayLengthBeforeTraining = 0;
 transfer.ActorLearnRate = opts.ActorOptimizerOptions.LearnRate;
 transfer.CriticLearnRate = opts.CriticOptimizerOptions.LearnRate;
+end
+
+function actor = initialize_fresh_actor(obsInfo,actInfo,maxJointIncrement)
+% Preserve both streams so the matched fresh-critic arm uses the same weights.
+cpuRng = rng;
+cpuCleanup = onCleanup(@() rng(cpuRng)); %#ok<NASGU>
+gpuRng = parallel.gpu.rng;
+gpuCleanup = onCleanup(@() parallel.gpu.rng(gpuRng)); %#ok<NASGU>
+actor = create_ddpg_actor(obsInfo,actInfo,maxJointIncrement,'gpu');
 end
 
 function actor = rescale_actor(source,obsInfo,actInfo,maxJointIncrement)
