@@ -74,6 +74,44 @@ Each arm independently loads the approved Stage 1 checkpoint. Use the same seed,
 
 Using a newly constructed agent in each arm controls for target initialization and optimizer history. The saved OU parameters are checked, but the private noise state and decay history are fresh. DDPG remains the algorithm. The test replays a planned collision-free route through both environments, then checks actor identity, critic initialization, empty replay, OU parameters and GPU inference without training. Route planning is confined to the test.
 
+## Test Stage 1 actor transfer
+
+`ActorInitialization` defaults to `preserve`. The `fresh` option constructs a new actor with the shared two-layer 128-unit ReLU architecture, tanh output and 0.01 rad scale. It requires the original obstacle task, a fresh critic and original learning rates. Each run independently loads the Stage 1 checkpoint for the saved hyperparameters. A new DDPG agent supplies empty replay, fresh optimizer state and targets synchronized to its online networks. Actor construction preserves the CPU and GPU streams so the fresh-critic initialization matches the preserved-actor comparison at the same seed. Both streams are reseeded after construction using the existing recovery schedule.
+
+Run validation and then the optional 256-transition smoke test from the MATLAB R2023a desktop.
+
+```matlab
+cd('C:\Projects\franka_robot_rl');
+addpath('tests');
+stage1 = fullfile(pwd,'results','progress3','ddpg','stage_01', ...
+    'official_gpu_20261213_161446_579','trained_agent.mat');
+assert(isfile(stage1));
+validation = test_stage2_fresh_actor(stage1,1);
+assert(validation.Passed);
+smoke = test_stage2_fresh_actor(stage1,1,true);
+assert(smoke.Passed && smoke.Smoke.ActualSteps == 256 && smoke.Smoke.ReloadVerified);
+```
+
+After the smoke test passes, run the 5,000-transition experiment. Native Training Progress is enabled and robot rendering is disabled.
+
+```matlab
+common = {'Environment','original','CriticInitialization','fresh', ...
+    'LearningRate','original','MaxJointIncrement',0.01, ...
+    'Seed',44,'Steps',5000,'GPUIndex',1,'Stage1Steps',12414};
+freshActor = run_ddpg_stage2_recovery(stage1,common{:},'ActorInitialization','fresh');
+disp(freshActor.InitialDeterministic)
+disp(freshActor.FinalDeterministic)
+disp(freshActor.TrainingRates)
+% Reproduce the matched baseline if needed.
+% preservedActor = run_ddpg_stage2_recovery(stage1,common{:},'ActorInitialization','preserve');
+```
+
+Fresh-actor output folders end in `_actor_fresh` before their timestamp. `stage_config.mat`, `trained_agent.mat`, accounting JSON and the summary record the actor initialization. `initial_deterministic_actions.csv` records every action from the initial deterministic rollout at the fixed training task. `initial_action_distribution.csv` summarizes those actions per joint with the first action, mean, standard deviation, range and fraction at 99% of the bound. This distribution follows the initial policy's trajectory and can contain a single step if the policy terminates immediately.
+
+`episode_metrics.csv` records actor initialization, minimum distance including reset, final distance, return, Q0, action saturation and termination for each training episode, including an early-stopped partial episode. `termination_counts.csv` counts those outcomes. `deterministic_evaluation.csv` records the pre/post reward, Q0, minimum and final distance, saturation and termination. Diagnostic training counts stay in recovery accounting with zero official Stage 2 additions. Deterministic evaluation has no learning updates.
+
+Compare the fresh actor with the preserved actor using the same fresh critic, original obstacle, action limit, seed and transition budget. Success, minimum distance and saturation provide evidence about transfer under that comparison. A single seed and 5,000 transitions give a limited comparison, and an unsuccessful fresh actor alone cannot establish that actor transfer caused the previous failures.
+
 ## Compare 0.02 rad with the 0.01 rad fresh-critic baseline
 
 `MaxJointIncrement` defaults to `0.01`. Set it to `0.02` with the original obstacle, fresh critic and original learning rates. The runner transfers the Stage 1 actor's learnable parameters, replaces its final scale with 0.02, and constructs the critic with the same seven action bounds as the actor and environment. The sample time is 0.05 seconds and the episode limit is 400 steps. The actor rescaling preserves the checkpoint's public exploration noise parameters in radians. Compare with the **fresh-critic** 0.01 rad recovery to hold critic initialization constant. The 0.02 rad runs use their own results directory label.

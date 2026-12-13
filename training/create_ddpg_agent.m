@@ -9,20 +9,8 @@ defaults=struct('OUInitialStd',0.003,'OUMinStd',0.001,'OUStdDecayRate',1e-5, ...
 names=fieldnames(settings);
 for k=1:numel(names), defaults.(names{k})=settings.(names{k}); end
 
-actorLayers=[featureInputLayer(17,'Normalization','none','Name','observation')
-    fullyConnectedLayer(128,'Name','actor_fc1')
-    reluLayer('Name','actor_relu1')
-    fullyConnectedLayer(128,'Name','actor_fc2')
-    reluLayer('Name','actor_relu2')
-    fullyConnectedLayer(7,'Name','actor_fc_out')
-    tanhLayer('Name','actor_tanh')
-    scalingLayer('Scale',envCfg.maxIncrement,'Name','actionScale')];
-actorNet=dlnetwork(layerGraph(actorLayers));
-actor=rlContinuousDeterministicActor(actorNet,obsInfo,actInfo, ...
-    'ObservationInputNames',{'observation'});
-
 device = validatestring(defaults.UseDevice,{'cpu','gpu'});
-actor.UseDevice = device;
+actor = create_ddpg_actor(obsInfo,actInfo,envCfg.maxIncrement,device);
 critic = create_ddpg_critic(obsInfo,actInfo,device);
 
 % The OU model uses the agent sample time in R2023a.

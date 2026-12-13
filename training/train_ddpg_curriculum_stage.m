@@ -58,6 +58,9 @@ mode = settings.Mode;
 benchmark = strcmp(mode,'benchmark');
 official = strcmp(mode,'official');
 recovery = strcmp(mode,'recovery');
+if recovery && ~isfield(settings.Recovery,'ActorInitialization')
+    settings.Recovery.ActorInitialization = 'preserve';
+end
 if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2 && ~recovery; end
 fresh = stage == 1 || (stage == 2 && benchmark && isempty(checkpoint));
 hardware = stage1_device(settings.Device,settings.GPUIndex,settings.AllowCPUFallback);
@@ -121,6 +124,9 @@ folder = fullfile(root,'results','progress3','ddpg',sprintf('stage_%02d',stage),
 if recovery
     label = sprintf('%s_%s_%s',settings.Recovery.Environment, ...
         settings.Recovery.CriticInitialization,settings.Recovery.LearningRate);
+    if strcmp(settings.Recovery.ActorInitialization,'fresh')
+        label = [label '_actor_fresh'];
+    end
     if cfg.maxIncrement ~= 0.01
         label = sprintf('%s_max_increment_%.3f',label,cfg.maxIncrement);
     end
@@ -160,6 +166,7 @@ obstacleContacts = false(budget,1);
 jointViolations = false(budget,1);
 invalidGeometry = false(budget,1);
 episodeDiagnostics = NaN(budget,8);
+episodeMinDistance = NaN(budget,1);
 discountedReturns = NaN(budget,1);
 environmentSeconds = 0;
 loggingSeconds = 0;
@@ -215,7 +222,16 @@ hardware = verify_ddpg_device(agent,referenceObservation,hardware);
 if recovery
     recoveryProgress.Phase = 'initial_evaluation';
     recoveryProgress.write();
-    initialEvaluation = evaluate_stage2_policy(agent,shared);
+    [initialEvaluation,initialTrace] = evaluate_stage2_policy(agent,shared);
+    % One deterministic rollout of the untrained recovery policy at the fixed task.
+    initialActions = initialTrace.GreedyAction;
+    initialDistribution = table((1:7)',initialActions(1,:)',mean(initialActions,1)', ...
+        std(initialActions,0,1)',min(initialActions,[],1)',max(initialActions,[],1)', ...
+        mean(abs(initialActions) >= 0.99*cfg.maxIncrement,1)', ...
+        'VariableNames',{'Joint','FirstActionRad','MeanRad','StdRad','MinRad','MaxRad','AtLimitFraction'});
+    writetable(initialDistribution,fullfile(folder,'initial_action_distribution.csv'));
+    writetable(array2table(initialActions,'VariableNames',compose('Joint%d',1:7)), ...
+        fullfile(folder,'initial_deterministic_actions.csv'));
     recoveryProgress.Phase = 'training_setup';
     recoveryProgress.write();
 end
@@ -322,6 +338,10 @@ diagnostics = array2table(episodeDiagnostics(1:rows,:),'VariableNames', ...
     {'RequestedAtLimitFraction','AppliedAtLimitFraction','RequestedOutOfBoundsFraction', ...
     'RequestedActionRMSRad','FinalDistanceM','TerminalReward','EpisodeCollisionPenalty','ReplayLengthBeforeTerminalInsert'});
 episodes = [episodes diagnostics];
+if recovery
+    episodes.MinimumDistanceM = episodeMinDistance(1:rows);
+    episodes.ActorInitialization = repmat(string(settings.Recovery.ActorInitialization),rows,1);
+end
 episodes.Q0MinusDiscountedReturn = episodes.EpisodeQ0 - discountedReturns(1:rows);
 episodes.DiscountedReturn = discountedReturns(1:rows);
 episodes.RollingSuccessRate = movmean(double(episodes.Success),[19 0]);
@@ -383,6 +403,13 @@ if recovery
     report.InitialDeterministic = initialEvaluation;
     report.FinalDeterministic = finalEvaluation;
     report.MaxJointIncrement = cfg.maxIncrement;
+    report.ActorInitialization = settings.Recovery.ActorInitialization;
+    report.CriticInitialization = settings.Recovery.CriticInitialization;
+    report.MinimumTrainingDistanceM = min(episodes.MinimumDistanceM);
+    reasons = unique(episodes.Status);
+    counts = arrayfun(@(k)sum(episodes.Status == reasons(k)),(1:numel(reasons))');
+    writetable(table(reasons,counts,'VariableNames',{'Status','Count'}), ...
+        fullfile(folder,'termination_counts.csv'));
     report.TrainingRates = struct('Success',mean(episodes.Success), ...
         'ConstraintViolation',mean(episodes.SelfCollision | episodes.ObstacleCollision | ...
         episodes.JointLimit | episodes.InvalidGeometry), ...
@@ -436,8 +463,11 @@ end
             obstacleContacts(episode) = obstacleContacts(episode) || logged.History.ObstacleCollision(end);
             jointViolations(episode) = jointViolations(episode) || logged.History.JointLimitViolation(end);
             invalidGeometry(episode) = invalidGeometry(episode) || ~logged.History.GeometryValid(end);
-            if recovery, episodeDiagnostics(episode,5) = logged.PreviousDistance; end
-            if logged.Status ~= "running"
+            if recovery
+                episodeDiagnostics(episode,5) = logged.PreviousDistance;
+                episodeMinDistance(episode) = min(logged.History.Distance);
+            end
+            if logged.Status ~= "running" || recovery
                 requested = logged.History.RequestedAction;
                 applied = logged.History.Action;
                 limit = cfg.maxIncrement;
