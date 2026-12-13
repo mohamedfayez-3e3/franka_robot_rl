@@ -145,8 +145,10 @@ assert(transfer.ActorLearnRate == baselineTransfer.ActorLearnRate && ...
     transfer.CriticLearnRate == baselineTransfer.CriticLearnRate);
 actor = getActor(agent);
 limit = shared.Config.maxIncrement;
-assert_action_spec(getActionInfo(actor),limit);
-assert_action_spec(getActionInfo(getCritic(agent)),limit);
+critic = getCritic(agent);
+
+assert_action_spec(actor.ActionInfo,limit);
+assert_action_spec(critic.ActionInfo,limit);
 assert(isequal(ddpg_parameters(actor),ddpg_parameters(getActor(control))));
 assert(isequal(ddpg_parameters(getCritic(agent)),ddpg_parameters(getCritic(control))), ...
     'Critic initialization should match the fresh 0.01 rad arm at the same seed.');
@@ -173,8 +175,11 @@ assert(report.Hardware.ActorModelOutputOnGPU && report.Hardware.CriticModelOutpu
 saved = load(fullfile(report.OutputDirectory,'trained_agent.mat'),'agent','cfg','accounting');
 assert(isequaln(saved.cfg,cfg) && saved.accounting.SegmentSteps == 256);
 assert(saved.agent.ExperienceBuffer.Length == report.Transfer.ReplayLengthAfterTraining);
-assert_action_spec(getActionInfo(getActor(saved.agent)),cfg.maxIncrement);
-assert_action_spec(getActionInfo(getCritic(saved.agent)),cfg.maxIncrement);
+savedActor = getActor(saved.agent);
+savedCritic = getCritic(saved.agent);
+
+assert_action_spec(savedActor.ActionInfo,cfg.maxIncrement);
+assert_action_spec(savedCritic.ActionInfo,cfg.maxIncrement);
 model = getModel(getActor(saved.agent));
 assert(abs(double(model.Layers(end).Scale)-cfg.maxIncrement) <= 1e-9);
 stats = load(fullfile(report.OutputDirectory,'training_stats.mat'),'trainingRng','trainOptions');
