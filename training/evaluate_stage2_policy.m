@@ -6,10 +6,14 @@ rngCleanup = onCleanup(@() rng(previousRng)); %#ok<NASGU>
 rng(shared.Config.trainSeed,'twister');
 previousExploration = agent.UseExplorationPolicy;
 explorationCleanup = onCleanup( ...
-    @() restore_exploration(agent,previousExploration));
+    @() restore_exploration(agent,previousExploration)); %#ok<NASGU>
 agent.UseExplorationPolicy = explore;
 actor = getActor(agent);
 critic = getCritic(agent);
+if strcmpi(actor.UseDevice,'gpu') || strcmpi(critic.UseDevice,'gpu')
+    previousGpuRng = parallel.gpu.rng;
+    gpuRngCleanup = onCleanup(@() parallel.gpu.rng(previousGpuRng)); %#ok<NASGU>
+end
 cfg = shared.Config;
 [observation,logged] = reset_environment(shared);
 greedy = ddpg_cpu_value(getAction(actor,{observation}));
@@ -45,9 +49,8 @@ result = struct('Status',logged.Status,'Success',logged.Status=="success", ...
     'CollisionPenalty',sum(h.CollisionPenalty));
 trace = h;
 trace.GreedyAction = greedyActions;
-
 end
 
 function restore_exploration(agent,previousExploration)
-    agent.UseExplorationPolicy = previousExploration;
+agent.UseExplorationPolicy = previousExploration;
 end
