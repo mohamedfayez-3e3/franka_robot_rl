@@ -9,7 +9,9 @@ try
     if isempty(ver('parallel')) || ~license('test','Distrib_Computing_Toolbox')
         error('Progress3:NoParallelToolbox','GPU mode requires Parallel Computing Toolbox.');
     end
-    gpu = gpuDevice(gpuIndex);
+    % Selecting the active device by index would reset its RNG and memory.
+    gpu = gpuDevice;
+    if gpu.Index ~= gpuIndex, gpu = gpuDevice(gpuIndex); end
     probe = gpuArray(single(2));
     assert(gather(probe.^2) == 4,'CUDA device did not complete a computation.');
     hardware.GPUIndex = gpu.Index;

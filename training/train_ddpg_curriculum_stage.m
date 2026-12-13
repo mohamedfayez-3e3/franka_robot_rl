@@ -103,6 +103,11 @@ if recovery
 end
 assert(~isfolder(folder),'Results directory already exists.');
 mkdir(folder);
+if recovery
+    recoveryProgress = Stage2RecoveryAccounting(folder,checkpoint,settings.Recovery,budget);
+    recoveryCleanup = recoveryProgress.flushOnExit(); %#ok<NASGU>
+    recoveryProgress.write();
+end
 checkpointDir = fullfile(folder,'checkpoints');
 mkdir(checkpointDir);
 
@@ -117,11 +122,6 @@ if strcmp(hardware.Resolved,'gpu')
     parallel.gpu.rng(seed);
 end
 actualSteps = 0;
-runStatus = 'incomplete';
-if recovery
-    record_recovery_progress();
-   % recoveryCleanup = onCleanup(@record_recovery_progress); %#ok<NASGU>
-end
 episodeReturns = zeros(budget,1);
 episodeStatus = strings(budget,1);
 selfContacts = false(budget,1);
@@ -182,7 +182,11 @@ shared = struct('Robot',robot,'Config',cfg,'JointInfo',robot_joint_info(robot));
 referenceObservation = reset_environment(shared);
 hardware = verify_ddpg_device(agent,referenceObservation,hardware);
 if recovery
+    recoveryProgress.Phase = 'initial_evaluation';
+    recoveryProgress.write();
     initialEvaluation = evaluate_stage2_policy(agent,shared);
+    recoveryProgress.Phase = 'training_setup';
+    recoveryProgress.write();
 end
 writelines(string(jsonencode(hardware,'PrettyPrint',true)),fullfile(folder,'hardware_info.txt'));
 save(fullfile(folder,'stage_config.mat'),'cfg','settings','hardware','budget','networkSpec', ...
@@ -202,26 +206,45 @@ end
 if settings.Profile
     profile clear
     profile on
-    profileCleanup = onCleanup(@() profile('off'));
+    profileCleanup = onCleanup(@() profile('off')); %#ok<NASGU>
+end
+if recovery
+    recoveryProgress.Phase = 'pre_training_gpu_wait';
+    recoveryProgress.write();
 end
 if strcmp(hardware.Resolved,'gpu'), wait(gpuDevice); end
-timer = tic;
 try
+    if recovery
+        recoveryProgress.Phase = 'train';
+        recoveryProgress.write();
+    end
+    timer = tic;
+    agent.UseExplorationPolicy = true;
+    if recovery, transfer.ExplorationEnabledAtTrain = agent.UseExplorationPolicy; end
     trainingStats = train(agent,env,trainOptions);
+    if recovery
+        recoveryProgress.Phase = 'post_training_gpu_wait';
+        recoveryProgress.write();
+    end
     if strcmp(hardware.Resolved,'gpu'), wait(gpuDevice); end
 catch cause
     if recovery
-        runStatus = 'training_error';
-        record_recovery_progress();
+        recoveryProgress.Status = 'training_error';
+        recoveryProgress.write();
     end
     if settings.Profile, clear profileCleanup; end
-    save(fullfile(checkpointDir,'interrupted_agent.mat'),'agent','actualSteps','-v7.3');
+    try
+        save(fullfile(checkpointDir,'interrupted_agent.mat'),'agent','actualSteps','-v7.3');
+    catch snapshotCause
+        cause = addCause(cause,snapshotCause);
+    end
     rethrow(cause);
 end
 elapsedSeconds = toc(timer);
 if recovery
-    runStatus = 'postprocessing';
-    record_recovery_progress();
+    recoveryProgress.Status = 'postprocessing';
+    recoveryProgress.Phase = 'postprocessing';
+    recoveryProgress.write();
 end
 if settings.Profile
     clear profileCleanup
@@ -311,7 +334,11 @@ report = struct('OutputDirectory',folder,'Mode',mode,'RequestedSteps',budget, ..
     'DiagnosticPassed',actualSteps == budget && actorChanged && criticChanged && reloadVerified, ...
     'Hardware',hardware,'Timing',timings,'Transfer',transfer,'Accounting',accounting);
 if recovery
+    recoveryProgress.Phase = 'final_evaluation';
+    recoveryProgress.write();
     finalEvaluation = evaluate_stage2_policy(restored.agent,shared);
+    recoveryProgress.Phase = 'postprocessing';
+    recoveryProgress.write();
     evaluations = addvars(struct2table([initialEvaluation;finalEvaluation]), ...
         ["initial";"final"],'Before',1,'NewVariableNames','Checkpoint');
     writetable(evaluations,fullfile(folder,'deterministic_evaluation.csv'));
@@ -335,8 +362,13 @@ writelines(string(jsonencode(report,'PrettyPrint',true)),fullfile(folder,'traini
 if settings.SaveCurves, save_curves(folder,episodes); end
 assert(reloadVerified,'Saved actor, critic or replay length failed the round-trip check.');
 if recovery
-    if actualSteps == budget, runStatus = 'completed'; else, runStatus = 'stopped_early'; end
-    record_recovery_progress();
+    if actualSteps == budget
+        recoveryProgress.Status = 'completed';
+    else
+        recoveryProgress.Status = 'stopped_early';
+    end
+    recoveryProgress.Phase = 'finished';
+    clear recoveryCleanup
 elseif ~official
     if budget >= agentOptions.MiniBatchSize
         assert(report.DiagnosticPassed, ...
@@ -345,19 +377,6 @@ elseif ~official
         assert(actualSteps == budget,'Diagnostic ended before its requested step count.');
     end
 end
-
-    function record_recovery_progress()
-        progress = struct('Status',runStatus,'Checkpoint',checkpoint,'Settings',settings.Recovery, ...
-            'RequestedSteps',budget,'ActualSteps',actualSteps,'OfficialStage2StepsAdded',0);
-        try
-            pending = fullfile(folder,'recovery_accounting.tmp');
-            writelines(string(jsonencode(progress,'PrettyPrint',true)),pending);
-            [written,message] = movefile(pending,fullfile(folder,'recovery_accounting.json'),'f');
-            assert(written,message);
-        catch cause
-            warning('Progress3:RecoveryAccountingWrite','%s',cause.message);
-        end
-    end
 
     function record_environment_time(seconds)
         environmentSeconds = environmentSeconds + seconds;
@@ -371,7 +390,7 @@ end
                     'Training reset the Stage 2 replay buffer before the first transition.');
             end
             actualSteps = totalSteps;
-            if recovery && mod(actualSteps,250) == 0, record_recovery_progress(); end
+            if recovery, recoveryProgress.recordStep(totalSteps); end
             episodeReturns(episode) = episodeReturns(episode)+reward;
             episodeStatus(episode) = logged.Status;
             selfContacts(episode) = selfContacts(episode) || logged.History.SelfCollision(end);

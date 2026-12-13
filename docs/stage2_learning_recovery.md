@@ -30,6 +30,22 @@ Check `ByTermination` and the separate obstacle, self-collision and joint-limit 
 
 ## Validate and run the matched pair
 
+Run the cleanup regression from the MATLAB R2023a desktop before starting the matched pair. The first call checks deterministic evaluation, exploration and RNG restoration, and accounting on return and on a forced error. The optional second call opens the native Training Progress window for each arm, loads Stage 1 independently for each, and expects 256 transitions per arm.
+
+```matlab
+cd('C:\Projects\franka_robot_rl');
+addpath('tests');
+stage1 = fullfile(pwd,'results','progress3','ddpg','stage_01', ...
+    'official_gpu_20261213_161446_579','trained_agent.mat');
+assert(isfile(stage1));
+cleanupValidation = test_stage2_recovery_cleanup(stage1,1);
+assert(cleanupValidation.Passed);
+smoke = test_stage2_recovery_cleanup(stage1,1,true); % Optional, 256 steps per arm
+assert(smoke.Passed);
+```
+
+Run the matched 5,000-transition experiments after validation.
+
 ```matlab
 addpath('tests');
 validation = test_stage2_learning_recovery(stage1,1);
@@ -89,4 +105,4 @@ The follow-up carries the intermediate online actor and critic and applies the s
 
 Each run is capped at 5,000 training transitions, uses GPU with native Training Progress, and writes a separate timestamped directory under `results/progress3/ddpg/stage_02/recovery`. The final checkpoint, episode metrics, training speed and deterministic pre/post evaluation use the fixed training target. Episode metrics include return, Q0, termination, constraint flags, distances, action saturation, collision penalty and replay occupancy. The summary reports success and constraint rates. The final 30 evaluation cases are reserved.
 
-Each directory has a `recovery_accounting.json` file with the actual segment transitions and status. It updates every 250 transitions, on normal return and on MATLAB stack cleanup. An abrupt process termination can leave the last periodic count. The runner also saves the existing interruption snapshot on a training exception. Sum actual steps across all experiment directories, including early stops, unfinished runs and runs with zero success. These diagnostic transitions are separate from official curriculum accounting. Deterministic evaluation and route replay have no learning updates and are reported separately from training. Retain the evidence before considering any longer run.
+Each directory has a `recovery_accounting.json` file with the actual segment transitions, status, and last phase reached. It updates every 250 transitions, at phase changes, and when the runner exits, including on errors. An abrupt process termination can leave the last written count. If MATLAB appears busy, `Phase` distinguishes the initial evaluation, training setup, GPU waits, native `train` call, and final evaluation. `ActualSteps` reflects completed environment transitions at the last write. The runner attempts to save `checkpoints/interrupted_agent.mat` on a training exception and rethrows the original error. Sum actual steps across all experiment directories, including early stops, unfinished runs and runs with zero success. These diagnostic transitions are separate from official curriculum accounting. Deterministic evaluation and route replay have no learning updates and are reported separately from training. Retain the evidence before considering any longer run.

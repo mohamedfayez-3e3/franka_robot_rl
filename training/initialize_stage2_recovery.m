@@ -48,8 +48,9 @@ opts.ResetExperienceBufferBeforeTraining = true;
 critic = savedCritic;
 if strcmp(settings.CriticInitialization,'fresh')
     previousRng = rng;
+    rngCleanup = onCleanup(@() rng(previousRng));
     critic = create_ddpg_critic(getObservationInfo(source),getActionInfo(source),'gpu');
-    rng(previousRng);
+    clear rngCleanup
 end
 agent = rlDDPGAgent(actor,critic,opts);
 agent.UseExplorationPolicy = source.UseExplorationPolicy;
