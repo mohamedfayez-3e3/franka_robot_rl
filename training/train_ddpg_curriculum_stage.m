@@ -120,7 +120,7 @@ actualSteps = 0;
 runStatus = 'incomplete';
 if recovery
     record_recovery_progress();
-    recoveryCleanup = onCleanup(@record_recovery_progress); %#ok<NASGU>
+   % recoveryCleanup = onCleanup(@record_recovery_progress); %#ok<NASGU>
 end
 episodeReturns = zeros(budget,1);
 episodeStatus = strings(budget,1);

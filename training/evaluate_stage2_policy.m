@@ -5,7 +5,8 @@ previousRng = rng;
 rngCleanup = onCleanup(@() rng(previousRng)); %#ok<NASGU>
 rng(shared.Config.trainSeed,'twister');
 previousExploration = agent.UseExplorationPolicy;
-explorationCleanup = onCleanup(@() restore_exploration()); %#ok<NASGU>
+explorationCleanup = onCleanup( ...
+    @() restore_exploration(agent,previousExploration));
 agent.UseExplorationPolicy = explore;
 actor = getActor(agent);
 critic = getCritic(agent);
@@ -45,7 +46,8 @@ result = struct('Status',logged.Status,'Success',logged.Status=="success", ...
 trace = h;
 trace.GreedyAction = greedyActions;
 
-    function restore_exploration()
-        agent.UseExplorationPolicy = previousExploration;
-    end
+end
+
+function restore_exploration(agent,previousExploration)
+    agent.UseExplorationPolicy = previousExploration;
 end
