@@ -1,13 +1,16 @@
-function cfg = stage2_config(robot,stageBudgetSteps)
+function cfg = stage2_config(robot,stageBudgetSteps,variant)
 %STAGE2_CONFIG Fixed-target reaching with the original task obstacle.
 if nargin < 1 || isempty(robot), robot = load_progress2_robot(); end
 if nargin < 2 || isempty(stageBudgetSteps), stageBudgetSteps = 60000; end
+if nargin < 3, variant = 'original'; end
+variant = validatestring(variant,{'original','long-distance'});
 cfg = working_task_config(robot);
 cfg.curriculumStage = 2;
 cfg.budgetSteps = stageBudgetSteps;
 cfg.trainSeed = 44;
 cfg.posTol = 0.05;
-cfg.obstacleEnabled = true;
+cfg.obstacleEnabled = strcmp(variant,'original');
+if ~cfg.obstacleEnabled, cfg.stage2Variant = variant; end
 cfg.startConfigRanges = [cfg.qReady(:) cfg.qReady(:)];
 cfg.targetXYZRanges = cfg.box;
 

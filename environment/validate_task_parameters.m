@@ -23,9 +23,11 @@ elseif stage2
     validateattributes(cfg.budgetSteps,{'numeric'}, ...
         {'scalar','real','finite','integer','positive','<=',flintmax},mfilename,'budgetSteps');
     trainSeed = 44;
-    if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,true) || ...
+    longDistance = isfield(cfg,'stage2Variant') && strcmp(cfg.stage2Variant,'long-distance');
+    if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,~longDistance) || ...
             ~isfield(cfg,'obstacleRadius') || ~isequal(cfg.obstacleRadius,0.05)
-        error('Progress3:Stage2Obstacle','Stage 2 requires the original 0.05 m obstacle.');
+        error('Progress3:Stage2Obstacle', ...
+            'Stage 2 requires the original obstacle geometry and the selected obstacle mode.');
     end
 elseif isfield(cfg,'obstacleEnabled') && ~isequal(cfg.obstacleEnabled,true)
     error('Progress2:ObstacleRequired','The full task requires the obstacle.');
