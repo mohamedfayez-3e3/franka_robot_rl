@@ -19,13 +19,24 @@ addParameter(p,'SaveCurves',[],@(x)isempty(x) || (islogical(x) && isscalar(x)));
 addParameter(p,'ResumeStage2',false,@(x)islogical(x) && isscalar(x));
 addParameter(p,'StageBudgetSteps',[],@(x)isequal(x,[]) || (is_positive_integer(x) && isreal(x)));
 addParameter(p,'EarlierFailedAttemptSteps',[],@(x)isequal(x,[]) || (is_nonnegative_integer(x) && isreal(x)));
+addParameter(p,'Recovery',[],@(x)isempty(x) || isscalar(x) && isstruct(x));
 addParameter(p,'Stage1Steps',[],@(x)isempty(x) || is_positive_integer(x));
 parse(p,varargin{:});
 settings = p.Results;
-mode = validatestring(settings.Mode,{'smoke','benchmark','official'});
+mode = validatestring(settings.Mode,{'smoke','benchmark','official','recovery'});
 benchmark = strcmp(mode,'benchmark');
 official = strcmp(mode,'official');
-if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2; end
+recovery = strcmp(mode,'recovery');
+assert(recovery == ~isempty(settings.Recovery),'Use run_ddpg_stage2_recovery for recovery experiments.');
+if recovery
+    assert(stage == 2 && ~settings.ResumeStage2 && ~isempty(checkpoint) && ...
+        isempty(settings.StageBudgetSteps) && ~settings.Visualize && settings.ShowTrainingProgress && ...
+        strcmpi(settings.Device,'gpu') && ~settings.AllowCPUFallback, ...
+        'Recovery requires an independent checkpoint load in Stage 2 GPU fast mode.');
+    validateattributes(settings.Recovery.Steps,{'numeric'}, ...
+        {'scalar','real','integer','>=',1,'<=',5000});
+end
+if isempty(settings.SaveCurves), settings.SaveCurves = ~benchmark && ~settings.ResumeStage2 && ~recovery; end
 settings.Mode = mode;
 assert(stage == 2 || (isempty(settings.StageBudgetSteps) && isempty(settings.EarlierFailedAttemptSteps)), ...
     'StageBudgetSteps and EarlierFailedAttemptSteps apply only to Stage 2.');
@@ -46,7 +57,9 @@ else
         previous = load(checkpoint,'cfg');
         settings.StageBudgetSteps = previous.cfg.budgetSteps;
     end
-    cfg = stage2_config(robot,settings.StageBudgetSteps);
+    variant = 'original';
+    if recovery, variant = settings.Recovery.Environment; end
+    cfg = stage2_config(robot,settings.StageBudgetSteps,variant);
     settings.StageBudgetSteps = cfg.budgetSteps;
     if settings.ResumeStage2
         [agent,transfer,parentSteps,priorStageSteps] = resume_stage2_agent(checkpoint,hardware.Resolved,cfg);
@@ -55,6 +68,9 @@ else
         if isempty(settings.EarlierFailedAttemptSteps)
             settings.EarlierFailedAttemptSteps = transfer.EarlierFailedAttemptSteps;
         end
+    elseif recovery
+        validateattributes(settings.Stage1Steps,{'numeric'},{'scalar','integer','>=',1,'<=',40000});
+        parentSteps = settings.Stage1Steps;
     elseif ~fresh
         if isempty(settings.Stage1Steps) || settings.Stage1Steps > 40000
             error('Progress3:Stage1StepsRequired','Supply the actual official Stage 1 steps (1–40000).');
@@ -67,7 +83,9 @@ else
 end
 remaining = cfg.budgetSteps - priorStageSteps;
 assert(remaining > 0,'This checkpoint already completed the official Stage 2 allocation.');
-if official
+if recovery
+    budget = settings.Recovery.Steps;
+elseif official
     budget = remaining;
 elseif benchmark
     budget = min(settings.BenchmarkSteps,remaining);
@@ -77,6 +95,12 @@ end
 folder = fullfile(root,'results','progress3','ddpg',sprintf('stage_%02d',stage), ...
     sprintf('%s_%s_%s',mode,hardware.Resolved, ...
     char(datetime('now','Format','yyyyMMdd_HHmmss_SSS'))));
+if recovery
+    label = sprintf('%s_%s_%s',settings.Recovery.Environment, ...
+        settings.Recovery.CriticInitialization,settings.Recovery.LearningRate);
+    folder = fullfile(fileparts(folder),'recovery',label, ...
+        char(datetime('now','Format','yyyyMMdd_HHmmss_SSS')));
+end
 assert(~isfolder(folder),'Results directory already exists.');
 mkdir(folder);
 checkpointDir = fullfile(folder,'checkpoints');
@@ -84,13 +108,20 @@ mkdir(checkpointDir);
 
 oldRng = rng;
 rngCleanup = onCleanup(@() rng(oldRng)); %#ok<NASGU>
-rng(cfg.trainSeed,'twister');
+seed = cfg.trainSeed;
+if recovery, seed = settings.Recovery.Seed; end
+rng(seed,'twister');
 if strcmp(hardware.Resolved,'gpu')
     previousGpuRng = parallel.gpu.rng;
     gpuRngCleanup = onCleanup(@() parallel.gpu.rng(previousGpuRng)); %#ok<NASGU>
-    parallel.gpu.rng(cfg.trainSeed);
+    parallel.gpu.rng(seed);
 end
 actualSteps = 0;
+runStatus = 'incomplete';
+if recovery
+    record_recovery_progress();
+    recoveryCleanup = onCleanup(@record_recovery_progress); %#ok<NASGU>
+end
 episodeReturns = zeros(budget,1);
 episodeStatus = strings(budget,1);
 selfContacts = false(budget,1);
@@ -109,6 +140,14 @@ if settings.Visualize
     robotAxes = axes('Parent',robotFigure);
 end
 env = create_environment(robot,cfg,@observe,budget,@record_environment_time);
+if recovery
+    [agent,transfer] = initialize_stage2_recovery(checkpoint,cfg,settings.Recovery);
+    assert(isempty(transfer.ParentOfficialSteps) || transfer.ParentOfficialSteps == parentSteps, ...
+        'Stage1Steps disagrees with the checkpoint accounting.');
+    % Start the training RNG streams at the same seed after initialization.
+    rng(seed,'twister');
+    parallel.gpu.rng(seed);
+end
 if fresh
     [agent,~,networkSpec] = create_ddpg_agent(getObservationInfo(env), ...
         getActionInfo(env),cfg,struct('UseDevice',hardware.Resolved));
@@ -142,6 +181,9 @@ initialCritic = ddpg_parameters(getCritic(agent));
 shared = struct('Robot',robot,'Config',cfg,'JointInfo',robot_joint_info(robot));
 referenceObservation = reset_environment(shared);
 hardware = verify_ddpg_device(agent,referenceObservation,hardware);
+if recovery
+    initialEvaluation = evaluate_stage2_policy(agent,shared);
+end
 writelines(string(jsonencode(hardware,'PrettyPrint',true)),fullfile(folder,'hardware_info.txt'));
 save(fullfile(folder,'stage_config.mat'),'cfg','settings','hardware','budget','networkSpec', ...
     'agentOptions','transfer','parentSteps','priorStageSteps','remaining');
@@ -168,11 +210,19 @@ try
     trainingStats = train(agent,env,trainOptions);
     if strcmp(hardware.Resolved,'gpu'), wait(gpuDevice); end
 catch cause
+    if recovery
+        runStatus = 'training_error';
+        record_recovery_progress();
+    end
     if settings.Profile, clear profileCleanup; end
     save(fullfile(checkpointDir,'interrupted_agent.mat'),'agent','actualSteps','-v7.3');
     rethrow(cause);
 end
 elapsedSeconds = toc(timer);
+if recovery
+    runStatus = 'postprocessing';
+    record_recovery_progress();
+end
 if settings.Profile
     clear profileCleanup
     profileInfo = profile('info');
@@ -260,6 +310,19 @@ report = struct('OutputDirectory',folder,'Mode',mode,'RequestedSteps',budget, ..
     'ProposedStabilityCriterionMet',stable,'ReloadVerified',reloadVerified, ...
     'DiagnosticPassed',actualSteps == budget && actorChanged && criticChanged && reloadVerified, ...
     'Hardware',hardware,'Timing',timings,'Transfer',transfer,'Accounting',accounting);
+if recovery
+    finalEvaluation = evaluate_stage2_policy(restored.agent,shared);
+    evaluations = addvars(struct2table([initialEvaluation;finalEvaluation]), ...
+        ["initial";"final"],'Before',1,'NewVariableNames','Checkpoint');
+    writetable(evaluations,fullfile(folder,'deterministic_evaluation.csv'));
+    report.InitialDeterministic = initialEvaluation;
+    report.FinalDeterministic = finalEvaluation;
+    report.TrainingRates = struct('Success',mean(episodes.Success), ...
+        'ConstraintViolation',mean(episodes.SelfCollision | episodes.ObstacleCollision | ...
+        episodes.JointLimit | episodes.InvalidGeometry), ...
+        'JointLimit',mean(episodes.JointLimit),'SelfCollision',mean(episodes.SelfCollision), ...
+        'ObstacleCollision',mean(episodes.ObstacleCollision),'InvalidGeometry',mean(episodes.InvalidGeometry));
+end
 if stage == 2
     report.ParentStage1Steps = parentSteps;
     report.StageBudgetSteps = cfg.budgetSteps;
@@ -271,7 +334,10 @@ end
 writelines(string(jsonencode(report,'PrettyPrint',true)),fullfile(folder,'training_summary.txt'));
 if settings.SaveCurves, save_curves(folder,episodes); end
 assert(reloadVerified,'Saved actor, critic or replay length failed the round-trip check.');
-if ~strcmp(mode,'official')
+if recovery
+    if actualSteps == budget, runStatus = 'completed'; else, runStatus = 'stopped_early'; end
+    record_recovery_progress();
+elseif ~official
     if budget >= agentOptions.MiniBatchSize
         assert(report.DiagnosticPassed, ...
             'Diagnostic did not complete its budget or did not update both networks. See training_summary.txt.');
@@ -279,6 +345,19 @@ if ~strcmp(mode,'official')
         assert(actualSteps == budget,'Diagnostic ended before its requested step count.');
     end
 end
+
+    function record_recovery_progress()
+        progress = struct('Status',runStatus,'Checkpoint',checkpoint,'Settings',settings.Recovery, ...
+            'RequestedSteps',budget,'ActualSteps',actualSteps,'OfficialStage2StepsAdded',0);
+        try
+            pending = fullfile(folder,'recovery_accounting.tmp');
+            writelines(string(jsonencode(progress,'PrettyPrint',true)),pending);
+            [written,message] = movefile(pending,fullfile(folder,'recovery_accounting.json'),'f');
+            assert(written,message);
+        catch cause
+            warning('Progress3:RecoveryAccountingWrite','%s',cause.message);
+        end
+    end
 
     function record_environment_time(seconds)
         environmentSeconds = environmentSeconds + seconds;
@@ -292,12 +371,14 @@ end
                     'Training reset the Stage 2 replay buffer before the first transition.');
             end
             actualSteps = totalSteps;
+            if recovery && mod(actualSteps,250) == 0, record_recovery_progress(); end
             episodeReturns(episode) = episodeReturns(episode)+reward;
             episodeStatus(episode) = logged.Status;
             selfContacts(episode) = selfContacts(episode) || logged.History.SelfCollision(end);
             obstacleContacts(episode) = obstacleContacts(episode) || logged.History.ObstacleCollision(end);
             jointViolations(episode) = jointViolations(episode) || logged.History.JointLimitViolation(end);
             invalidGeometry(episode) = invalidGeometry(episode) || ~logged.History.GeometryValid(end);
+            if recovery, episodeDiagnostics(episode,5) = logged.PreviousDistance; end
             if logged.Status ~= "running"
                 requested = logged.History.RequestedAction;
                 applied = logged.History.Action;
