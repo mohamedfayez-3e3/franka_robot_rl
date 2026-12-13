@@ -7,11 +7,21 @@ fixed = {'dt',0.05; 'maxSteps',400; 'maxIncrement',0.01; 'posTol',0.02; ...
     'budgetSteps',300000; 'numEvalCases',30};
 % The standard task remains the default for saved Progress 2 configurations.
 stage1 = isfield(cfg,'curriculumStage') && isequal(cfg.curriculumStage,1);
+stage2 = isfield(cfg,'curriculumStage') && isequal(cfg.curriculumStage,2);
+trainSeed = 42;
 if stage1
     fixed{4,2} = 0.05;
     fixed{5,2} = 40000;
     if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,false)
         error('Progress3:Stage1Obstacle','Stage 1 requires obstacleEnabled=false.');
+    end
+elseif stage2
+    fixed{4,2} = 0.05;
+    fixed{5,2} = 60000;
+    trainSeed = 44;
+    if ~isfield(cfg,'obstacleEnabled') || ~isequal(cfg.obstacleEnabled,true) || ...
+            ~isfield(cfg,'obstacleRadius') || ~isequal(cfg.obstacleRadius,0.05)
+        error('Progress3:Stage2Obstacle','Stage 2 requires the original 0.05 m obstacle.');
     end
 elseif isfield(cfg,'obstacleEnabled') && ~isequal(cfg.obstacleEnabled,true)
     error('Progress2:ObstacleRequired','The full task requires the obstacle.');
@@ -58,10 +68,10 @@ if ~isfield(cfg,'collisionPenaltyScale') || ~isnumeric(cfg.collisionPenaltyScale
         ~isscalar(cfg.collisionPenaltyScale) || ~isfinite(cfg.collisionPenaltyScale) || cfg.collisionPenaltyScale<=0
     error('Progress2:CollisionPenaltyScale','collisionPenaltyScale must be a positive finite dimensionless value.');
 end
-if ~isfield(cfg, 'trainSeed') || ~isequal(cfg.trainSeed,42) || ...
+if ~isfield(cfg, 'trainSeed') || ~isequal(cfg.trainSeed,trainSeed) || ...
         ~isfield(cfg, 'tuningSeed') || ~isequal(cfg.tuningSeed,43) || ...
         ~isfield(cfg, 'evalSeed') || ~isequal(cfg.evalSeed,123)
-    error('Progress2:SeedMismatch', 'Use project seeds trainSeed=42, tuningSeed=43 and evalSeed=123.');
+    error('Progress2:SeedMismatch', 'Use trainSeed=%d, tuningSeed=43 and evalSeed=123.',trainSeed);
 end
 if ~isfield(cfg, 'reachabilitySampleCount') || ~isscalar(cfg.reachabilitySampleCount) || ...
         cfg.reachabilitySampleCount < 1 || cfg.reachabilitySampleCount ~= floor(cfg.reachabilitySampleCount) || ...
