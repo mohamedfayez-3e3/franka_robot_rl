@@ -1,0 +1,173 @@
+Saved MATLAB output. https://github.com/mohamedfayez-3e3/franka_robot_rl/blob/dcda846a14dfecd95968a970db471ecd37246ea3/untitled2.mlx
+
+C:\Projects\franka_robot_rl\environment\working_task_config.m
+
+Progress 2 custom robot environment validation
+MATLAB 9.14.0.2206163 (R2023a)
+URDF C:\Projects\franka_robot_rl\robot\URDF\urdf\URDF.urdf
+Robotics System Toolbox 4.2; Reinforcement Learning Toolbox 2.4
+    {1×1 rigidBody}
+
+fixed
+PASS model/environment: observation 17, action 7
+PASS resets: 20/20
+PASS action clipping
+PASS joint-limit termination
+PASS obstacle collision termination
+PASS self collision termination
+PASS graded collision penalty and pair mapping
+PASS action sequences: route 131 steps; boundary failure
+SKIP random baseline: includeHeldOutBaseline=false; no evaluation cases were loaded.
+                                   Test                                    Status                                                           Detail
+    ___________________________________________________________________    ______    ____________________________________________________________________________________________________________________
+
+    "Reachable target and obstacle placement in link0 workspace"           "PASS"    "target [0.3132 -0.2893 0.5794] m; start-target 0.3551 m; sphere intersects segment at t=0.550 with 0.0350 m offset"
+    "Approved base transform, custom robot, link7 FK and rlFunctionEnv"    "PASS"    "7 arm + 2 gripper joints; observation=17; action=7; model=C:\Projects\franka_robot_rl\robot\URDF\urdf\URDF.urdf"
+    "20 independent valid resets"                                          "PASS"    "20/20 valid; range +/- 0.010 rad"
+    "Action clipping and closed gripper"                                   "PASS"    "all 7 increments clipped to +/- 0.010 rad"
+    "Joint-limit termination"                                              "PASS"    "joint 1; status=joint_limit"
+    "Obstacle collision termination"                                       "PASS"    "step 3; pairs=link6|obstacle; severity=0.001 m; penalty=0.4877; terminated"
+    "Self collision termination"                                           "PASS"    "step 1; pairs=link5|link7; severity=0.001 m; penalty=0.4877; terminated"
+    "Graded penalty formula, limits, and pair mapping"                     "PASS"    "minor 4.877; severe 91.79; max 100; pairs mapped"
+    "400-step episode limit"                                               "PASS"    "Zero action at steps 399 and 400; time_limit at 20 s."
+    "Two deterministic action sequences"                                   "PASS"    "route 131 steps, 0.3544 m to 0.0179 m, success; boundary sequence joint_limit"
+
+Validation complete. All checks passed: 1. No training was started.
+
+    {'CaseID'}    {'InitialArmConfiguration_1'}    {'InitialArmConfiguration_2'}    {'InitialArmConfiguration_3'}    {'InitialArmConfiguration_4'}    {'InitialArmConfiguration_5'}    {'InitialArmConfiguration_6'}    {'InitialArmConfiguration_7'}    {'TargetXYZ_1'}    {'TargetXYZ_2'}    {'TargetXYZ_3'}    {'JointLimitsValid'}    {'StartWithinConfigRanges'}    {'TargetWithinConfigRanges'}    {'SelfCollision'}    {'ObstacleCollision'}    {'ObservationValid'}    {'OverallPass'}    {'StartWorkspaceValid'}    {'TargetInReachableSamples'}    {'StationarySphere'}    {'ObstacleSurfaceClearanceM'}    {'SelfCheckValid'}    {'ObstacleCheckValid'}    {'Attempts'}    {'ResetError'}
+
+
+Task 01 Reset Validation: PASS
+
+    {1×1 rigidBody}
+
+fixed
+
+DDPG Configuration Check: PASS
+
+    {1×1 rigidBody}
+
+fixed
+    {1×1 rigidBody}
+
+fixed
+Action clipping fixture passed; requested and observed actions saved to C:\Projects\franka_robot_rl\results\task02_ddpg_architecture_20261213_151844_628\logs\action_clipping_test_fixture.mat.
+                       Passed: 1
+              OutputDirectory: 'C:\Projects\franka_robot_rl\results\task02_ddpg_architecture_20261213_151844_628'
+                MATLABVersion: '9.14.0.2206163 (R2023a)'
+                    Toolboxes: [1×44 struct]
+                   ResetCount: 5
+              TransitionCount: 25
+     ActorTrainableParameters: 19719
+    CriticTrainableParameters: 19841
+                   SampleTime: 0.05
+                      OUTheta: 0.15
+          ExplorationDisabled: 1
+            TrainingPerformed: 0
+
+
+C:\Projects\franka_robot_rl\results\task02_ddpg_architecture_20261213_151844_628
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+     Var1      Var2      Var3      Var4
+    ______    ______    ______    ______
+
+    50.036    62.519    19.986    15.995
+
+
+    {1×1 rigidBody}
+
+fixed
+
+                  OutputDirectory: 'C:\Projects\franka_robot_rl\results\progress3\ddpg\stage_01\official_gpu_20261213_161446_579'
+                             Mode: 'official'
+                   RequestedSteps: 40000
+                      ActualSteps: 12414
+                        Overshoot: 0
+                          Seconds: 1489.8
+                   StepsPerSecond: 8.3329
+                     ActorChanged: 1
+                    CriticChanged: 1
+    ProposedStabilityCriterionMet: 1
+                   ReloadVerified: 1
+                 DiagnosticPassed: 0
+                         Hardware: [1×1 struct]
+
+
+.                     ..                    checkpoints           collision_rate.png    episode_metrics.csv   hardware_info.txt     reward_curve.png      stage_config.mat      success_rate.png      trained_agent.mat     training_stats.mat    training_summary.txt
+
+
+Overall success: 97.27%
+
+Last 100 success: 99.00%
+
+Last 100 constraint violations: 1.00%
+
+   1
+
+
+   1
+
+
+    {1×1 rigidBody}
+
+fixed
+
+    Episode    Success    FinalErrorM    Steps     Status
+    _______    _______    ___________    _____    _________
+
+       1        true       0.048828        2      "success"
+       2        true       0.048828        2      "success"
+       3        true       0.048828        2      "success"
+       4        true       0.048828        2      "success"
+       5        true       0.048828        2      "success"
+       6        true       0.048828        2      "success"
+       7        true       0.048828        2      "success"
+       8        true       0.048828        2      "success"
+       9        true       0.048828        2      "success"
+      10        true       0.048828        2      "success"
+
+
+Frozen success rate: 100.00%
+
+Mean final error: 0.0488 m
+
+                              Requested: 'gpu'
+                               Resolved: 'gpu'
+                                GPUName: 'Quadro RTX 3000'
+                               GPUIndex: 1
+                      ComputeCapability: '7.5'
+                   AvailableMemoryBytes: 5.354e+09
+                         FallbackReason: ''
+                          MATLABVersion: '9.14.0.2206163 (R2023a)'
+                               Platform: 'PCWIN64'
+                         ActorUseDevice: 'gpu'
+                        CriticUseDevice: 'gpu'
+          SaveExperienceBufferWithAgent: 1
+    ResetExperienceBufferBeforeTraining: 1
+
+
+gpu
+
+gpu
+
+Unrecognized function or variable 'test_stage2_environment'.

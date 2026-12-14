@@ -1,0 +1,6 @@
+Record,Stage,Transitions,Episodes,Duration_s,Speed_transitions_s,Average_reward,Episode_Q0,Scope
+Official nearby,1,12414,1683,1489.8,8.3329,100.2285,93.4351,Manually stopped
+Official distant,2,60000,652,6793,,-36.3253,119.6282,Original allocation complete
+Resumed segment,2,10105,,,,,,Same-stage continuation of 60000
+Each recovery,2,5000,,,,,,Independent diagnostic
+Long distance recovery,2,5000,29,337.168,14.8294,,,One of the five diagnostics

@@ -1,0 +1,40 @@
+Saved MATLAB output. https://github.com/mohamedfayez-3e3/franka_robot_rl/blob/522aa412af3c592aa6d18a15698e88499d82133d/untitled2.mlx
+
+{1×1 rigidBody}
+
+fixed
+
+                    Passed: 1
+        OriginalRouteSteps: 114
+    LongDistanceRouteSteps: 114
+                   Control: [1×1 struct]
+               FreshCritic: [1×1 struct]
+
+
+    {1×1 rigidBody}
+
+fixed
+
+Warning: The following error was caught while executing 'onCleanup' class destructor:
+Attempt to read from or write to already-destroyed variable 'runStatus' in workspace of an exiting function.
+
+)
+        progress = struct('Status',runStatus,'Checkpoint',checkpoint,'Settings',settings.Recovery, ...
+
+Error in onCleanup/delete (line 25)
+            obj.task();
+
+Error in train_ddpg_curriculum_stage (line 3)
+validateattributes(stage,{'numeric'},{'scalar','integer','>=',1,'<=',2});
+
+Error in train_ddpg_stage2 (line 3)
+report = train_ddpg_curriculum_stage(2,checkpoint,varargin{:});
+
+Error in run_ddpg_stage2 (line 9)
+report = train_ddpg_stage2(checkpoint,varargin{:});
+
+Error in run_ddpg_stage2_recovery (line 19)
+report = run_ddpg_stage2(checkpoint,'Mode','recovery','Recovery',settings, ...
+
+Error in LiveEditorEvaluationHelperE1996231886 (line 266)
+preserved = run_ddpg_stage2_recovery( ...

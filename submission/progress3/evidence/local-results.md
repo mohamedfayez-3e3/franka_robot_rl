@@ -1,0 +1,14 @@
+# Local MATLAB evidence supplied by the project author
+
+This transcription captures the author’s recorded results provided for this report. The Windows experiment directories were unavailable in the Cloud checkout. The [manifest](../evidence_manifest.csv) identifies the rows that also have independent Git history corroboration.
+
+- Stage 1 completed 12,414 transitions in 1,683 episodes. Training success was 97.27%, last-100 success was 99%, and last-100 violations were 1%. Time was 1,489.8 s and throughput was 8.3329 transitions/s. The final rolling reward was 100.2285 and Episode Q0 was 93.4351. Ten fixed repetitions succeeded with 0.048828 m error and no reported violation. See the [saved Stage 1 output](stage1.txt) and the two original repository screenshots.
+- Stage 2 completed 60,000 transitions in 652 episodes, in approximately 1 h 53 min 13 s. Final average reward was −36.3253 and final Episode Q0 was 119.6282. The step count and checkpoint identity also appear in the [saved Stage 2 output](stage2-resume.txt).
+- The [recovery matrix](../tables/recovery.csv) transcribes all five 5,000-transition outcomes. For the fresh actor, initial saturation was 0%; the initial deterministic trajectory ended at an obstacle after 10 steps and the final deterministic trajectory ended at a joint limit. The best training distance was 0.1911 m. A separate fresh-actor validation previously timed out after 400 steps.
+- The obstacle-free distant task used 29 episodes, with 26 joint-limit violations, two self-collisions, one budget termination and zero successes. Its wall time and throughput were 337.168 s and 14.8294 transitions/s.
+- The [geometry table](../tables/geometry.csv) records the route sampling and independent geometric clearance calculations. The reported MATLAB witness returned FullStepStatus = running and HalfStepStatus = severe_collision for link6|obstacle. The preserved test fixture is in tests/test_stage2_action_increment.m.
+- The [fixture returns](../tables/reward.csv) and [ten uniform random episodes](../tables/random.csv) are the local audit output as supplied, printed to the stated precision. The successful route ended at 0.047933 m. The local audit stopped with “No in-workspace intermediate route endpoint.” No subsequent completed gradient or exploration export was supplied.
+- Hardware as supplied: NVIDIA Quadro RTX 3000, 6 GB VRAM, 32 GB host RAM. The archived MATLAB probe independently identifies the GPU model, device index and available memory.
+- Four-stage allocation as supplied: 40,000 / 60,000 / 80,000 / 120,000 transitions. The first two allocations and the overall 300,000-transition baseline are recorded in source. Stages 3 and 4 were not completed.
+
+The reported baseline and audit directories appear in Appendix B of the report. The individual timestamped recovery directories were not supplied. No raw per-episode series was generated from these aggregates.

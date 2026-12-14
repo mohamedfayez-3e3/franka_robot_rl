@@ -1,0 +1,6 @@
+Experiment,Success_pct,Violation_pct,Obstacle_pct,Self_pct,Joint_limit_pct,Final_distance_m,Saturation_pct,Q0_gap
+Preserved critic,0,99.85,88.68,0.15,11.03,0.6886,85.71,163.6554
+Fresh critic,0,98.84,87.86,2.31,8.67,0.5467,91.24,19.5376
+No obstacle,0,96.55,0,6.90,89.66,0.8890,100,18.2506
+Increment 0.02,0,99.62,81.89,1.51,16.23,0.5309,100,38.7406
+Fresh actor,0,98.55,62.32,1.45,34.78,0.6679,88.68,13.7514

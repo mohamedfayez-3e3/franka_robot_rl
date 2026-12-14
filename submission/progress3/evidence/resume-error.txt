@@ -1,0 +1,109 @@
+Saved MATLAB output. https://github.com/mohamedfayez-3e3/franka_robot_rl/blob/0597afa346afd4cacac0bc05c08090290bdc3b10/untitled2.mlx
+
+C:\Projects\franka_robot_rl\environment\working_task_config.m
+
+Progress 2 custom robot environment validation
+MATLAB 9.14.0.2206163 (R2023a)
+URDF C:\Projects\franka_robot_rl\robot\URDF\urdf\URDF.urdf
+Robotics System Toolbox 4.2; Reinforcement Learning Toolbox 2.4
+    {1×1 rigidBody}
+
+fixed
+PASS model/environment: observation 17, action 7
+PASS resets: 20/20
+PASS action clipping
+PASS joint-limit termination
+PASS obstacle collision termination
+PASS self collision termination
+PASS graded collision penalty and pair mapping
+
+    {1×1 rigidBody}
+
+fixed
+
+              ParentCheckpoint: 'C:\Projects\franka_robot_rl\results\progress3\ddpg\stage_01\official_gpu_20261213_161446_579\trained_agent.mat'
+            ReplayLengthLoaded: 12414
+    ReplayLengthBeforeTraining: 0
+         ActorWeightsPreserved: 1
+        CriticWeightsPreserved: 1
+                   Exploration: [1×1 struct]
+
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+                         Requested: 'gpu'
+                          Resolved: 'gpu'
+                           GPUName: 'Quadro RTX 3000'
+                          GPUIndex: 1
+                 ComputeCapability: '7.5'
+              AvailableMemoryBytes: 5.354e+09
+                    FallbackReason: ''
+                     MATLABVersion: '9.14.0.2206163 (R2023a)'
+                          Platform: 'PCWIN64'
+                    ActorUseDevice: 'gpu'
+                   CriticUseDevice: 'gpu'
+             ActorModelOutputOnGPU: 1
+            CriticModelOutputOnGPU: 1
+    AvailableMemoryAfterProbeBytes: 5.354e+09
+
+
+    {1×1 rigidBody}
+
+fixed
+
+    {1×1 rigidBody}
+
+fixed
+
+C:\Projects\franka_robot_rl\results\progress3\ddpg\stage_02\official_gpu_20261213_182637_095\trained_agent.mat
+
+                  Mode: 'official'
+     ParentStage1Steps: 12414
+       PriorStageSteps: 0
+          SegmentSteps: 60000
+    OfficialStageSteps: 60000
+
+
+    {1×1 rigidBody}
+
+fixed
+
+              Passed: 1
+    PriorStage2Steps: 60000
+      RemainingSteps: 140000
+     DiagnosticSteps: 256
+     OutputDirectory: 'C:\Projects\franka_robot_rl\results\progress3\ddpg\stage_02\benchmark_gpu_20261213_205502_583'
+
+
+    {1×1 rigidBody}
+
+fixed
+
+Error using rl.option.AbstractTrainOptions/validateCriteriaValue
+To set the SaveAgentValue option, first set the SaveAgentCrteria option to a value other than "None".
+
+Error in rl.option.AbstractTrainOptions/set.SaveAgentValue (line 144)
+            rl.option.AbstractTrainOptions.validateCriteriaValue(obj.SaveAgentCriteria,'SaveAgentValue',Value);
+
+Error in train_ddpg_curriculum_stage (line 156)
+    trainOptions.SaveAgentValue = settings.CheckpointEveryEpisodes;
+
+Error in train_ddpg_stage2 (line 3)
+report = train_ddpg_curriculum_stage(2,checkpoint,varargin{:});
+
+Error in run_ddpg_stage2 (line 9)
+report = train_ddpg_stage2(checkpoint,varargin{:});
