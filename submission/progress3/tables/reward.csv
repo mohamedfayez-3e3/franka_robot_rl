@@ -1,0 +1,5 @@
+Scenario,Steps,Return,Discounted_return
+Feasible route,114,101.93,32.821
+Zero action,400,-4.0000,-0.98205
+Early obstacle contact,5,-4.7348,-4.5455
+Joint limit fixture,1,-99.988,-99.988

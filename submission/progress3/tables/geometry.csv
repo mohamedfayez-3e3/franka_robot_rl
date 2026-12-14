@@ -1,0 +1,11 @@
+Measurement,Value,Unit
+Baseline route steps,114,transitions
+Increased increment route steps,58,transitions
+Increased increment endpoint error,0.0448,m
+Interior samples,1091,samples
+Maximum sample spacing,0.001,rad
+Start signed clearance,0.261,mm
+Midpoint signed clearance,-0.253,mm
+Endpoint signed clearance,0.297,mm
+Fresh actor best training distance,0.1911,m
+Feasible route endpoint error,0.047933,m

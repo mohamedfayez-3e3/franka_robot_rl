@@ -1,0 +1,29 @@
+Saved MATLAB output. https://github.com/mohamedfayez-3e3/franka_robot_rl/blob/ff6ceb14e340947aec77c32c1ea382dac56fe05d/untitled2.mlx
+
+{1×1 rigidBody}
+
+fixed
+
+    Passed: 1
+     Smoke: []
+
+
+    {1×1 rigidBody}
+
+fixed
+
+Error using assert
+Assertion failed.
+
+Error in verify_smoke', 'C:\Projects\franka_robot_rl\tests\test_stage2_recovery_cleanup.m', 127)" style="font-weight:bold">test_stage2_recovery_cleanup>verify_smoke (line 127)
+assert(isequal(rng,cpuRng) && isequal(parallel.gpu.rng,gpuRng));
+
+Error in test_stage2_recovery_cleanup (line 20)
+    report.Smoke.Control = verify_smoke(checkpoint,gpuIndex,'preserve');
+                  Checkpoint: 'C:\Projects\franka_robot_rl\results\progress3\ddpg\stage_01\official_gpu_20261213_161446_579\trained_agent.mat'
+                    Settings: [1×1 struct]
+              RequestedSteps: 256
+    OfficialStage2StepsAdded: 0
+                 ActualSteps: 256
+                      Status: 'completed'
+                       Phase: 'finished'

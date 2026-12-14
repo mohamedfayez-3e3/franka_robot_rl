@@ -1,0 +1,61 @@
+Saved MATLAB output. https://github.com/mohamedfayez-3e3/franka_robot_rl/blob/c7f09dabe963922261209b9a8ef4fa5a2e29e26d/untitled2.mlx
+
+{1×1 rigidBody}
+
+fixed
+
+    Passed: 1
+     Smoke: []
+
+
+Error using run_ddpg_stage2_recovery
+Expected input to be a scalar with value <= 5000.
+Unable to resolve the name 'preserved.ActualSteps'.
+                Success: 0
+    ConstraintViolation: 0.9962
+             JointLimit: 0.1623
+          SelfCollision: 0.0151
+      ObstacleCollision: 0.8189
+        InvalidGeometry: 0
+
+
+                     Status: "severe_collision"
+                    Success: 0
+                      Steps: 1
+                     Reward: -4.6999
+                   CriticQ0: -0.1077
+               FirstActionQ: -0.1077
+           DiscountedReturn: -4.6999
+    Q0MinusDiscountedReturn: 4.5922
+           ReturnUpperBound: 103.5514
+         Q0AboveReturnBound: -103.6591
+           InitialDistanceM: 0.3551
+             FinalDistanceM: 0.3364
+      ActionAtLimitFraction: 0.5714
+    RequestedMinusGreedyRMS: 0
+                 JointLimit: 0
+              SelfCollision: 0
+          ObstacleCollision: 1
+            InvalidGeometry: 0
+           CollisionPenalty: 4.8771
+
+
+                     Status: "joint_limit"
+                    Success: 0
+                      Steps: 91
+                     Reward: -102.6673
+                   CriticQ0: -4.0412
+               FirstActionQ: -4.0412
+           DiscountedReturn: -42.7818
+    Q0MinusDiscountedReturn: 38.7406
+           ReturnUpperBound: 103.5514
+         Q0AboveReturnBound: -107.5926
+           InitialDistanceM: 0.3551
+             FinalDistanceM: 0.5309
+      ActionAtLimitFraction: 1
+    RequestedMinusGreedyRMS: 0
+                 JointLimit: 1
+              SelfCollision: 0
+          ObstacleCollision: 0
+            InvalidGeometry: 0
+           CollisionPenalty: 0
