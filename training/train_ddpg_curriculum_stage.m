@@ -269,7 +269,13 @@ try
     agent.UseExplorationPolicy = true;
     if recovery
         transfer.ExplorationEnabledAtTrain = agent.UseExplorationPolicy;
+        % Give matched arms the same training streams after all setup and IO.
+        rng(seed,'twister');
+        parallel.gpu.rng(seed);
         trainingRng = struct('CPU',rng,'GPU',parallel.gpu.rng);
+        save(fullfile(folder,'initialization_evidence.mat'),'transfer','trainingRng');
+        rng(trainingRng.CPU);
+        parallel.gpu.rng(trainingRng.GPU);
     end
     trainingStats = train(agent,env,trainOptions);
     if recovery
