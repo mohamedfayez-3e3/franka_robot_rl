@@ -1,5 +1,14 @@
 function [agent,transfer] = initialize_stage2_recovery(checkpoint,cfg,settings)
 %INITIALIZE_STAGE2_RECOVERY Rebuild the agent with fresh optimizers and replay.
+% Isolate model initialization from environment construction and caller draws.
+cpuRng = rng;
+cpuCleanup = onCleanup(@() rng(cpuRng)); %#ok<NASGU>
+gpuRng = parallel.gpu.rng;
+gpuCleanup = onCleanup(@() parallel.gpu.rng(gpuRng)); %#ok<NASGU>
+seed = cfg.trainSeed;
+if isfield(settings,'Seed'), seed = settings.Seed; end
+rng(seed,'twister');
+parallel.gpu.rng(seed);
 if ~isfield(settings,'ActorInitialization'), settings.ActorInitialization = 'preserve'; end
 settings.ActorInitialization = validatestring(settings.ActorInitialization,{'preserve','fresh'});
 freshActor = strcmp(settings.ActorInitialization,'fresh');
@@ -89,6 +98,9 @@ transfer.OptimizerState = 'new in both arms';
 transfer.ReplayLengthBeforeTraining = 0;
 transfer.ActorLearnRate = opts.ActorOptimizerOptions.LearnRate;
 transfer.CriticLearnRate = opts.CriticOptimizerOptions.LearnRate;
+transfer.InitializationSeed = seed;
+transfer.ActorFingerprint = ddpg_parameter_fingerprint(getActor(agent));
+transfer.CriticFingerprint = ddpg_parameter_fingerprint(getCritic(agent));
 end
 
 function actor = initialize_fresh_actor(obsInfo,actInfo,maxJointIncrement)
